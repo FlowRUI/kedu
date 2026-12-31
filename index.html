@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f2f2f7">
+<title>刻度 · AI 工作周报</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<script defer src="week.js"></script><script defer src="view.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">跳到内容</a>
+<header><div class="wrap header">
+<div class="brand"><svg viewBox="0 0 36 36" width="36" height="36" aria-hidden="true"><rect width="36" height="36" fill="white" rx="10"/><path d="M7 21v-5m5.5 10V10M18 30V6m5.5 19V12M29 20v-4" fill="none" stroke="#ff375f" stroke-width="3.3" stroke-linecap="round"/></svg>刻度</div>
+<nav><a href="#week">摘要</a><a href="#quota">额度明细</a><a href="#inspect">时段核查</a></nav>
+<div class="controls"><span class="stamp" id="status" aria-live="polite">正在本机扫描…</span>
+<button id="refresh" title="重新扫描" aria-label="重新扫描"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0-1 7M20 4v6h-6"/></svg></button>
+<button id="help" title="查看计算口径" aria-label="查看计算口径"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 5 2c-1 1-2 1-2 3m0 3h.01"/></svg></button></div>
+</div></header>
+<main id="main" class="wrap">
+<div class="pagehead"><div><h1 id="heading">AI 工作周报</h1><span id="dates"></span></div>
+<div class="pageTools"><button class="action" id="shareInstall" title="复制安装指令" aria-label="分享安装"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V2m-4 4 4-4 4 4M7 9H5q-1.5 0-1.5 1.5v10Q3.5 22 5 22h14q1.5 0 1.5-1.5v-10Q20.5 9 19 9h-2"/></svg><span>分享安装</span></button>
+<button class="action" id="download" disabled aria-label="导出周报" title="导出周报"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg><span>导出周报</span></button></div></div>
+<div id="warning" role="status" hidden></div>
+<div id="load" class="paper"><span class="loader"></span><h2>正在整理最近七天的记录…</h2><p>首次扫描需要一点时间，数据留在这台电脑上。</p></div>
+<div id="week" hidden>
+<section id="numbers" aria-label="周报摘要"></section>
+<div class="lower">
+<section class="paper trend"><div class="row between"><h2>七天趋势</h2><div class="toggle" aria-label="趋势指标"><button id="drop" aria-pressed="true">额度降幅</button><button id="score" aria-pressed="false">工作强度</button><button id="volume" aria-pressed="false">Token</button></div></div>
+<div id="selectedReading" aria-live="polite"></div><div id="chart"></div></section>
+<section id="strength" class="paper"></section>
+</div>
+<section class="paper pace"><div class="row between"><h2>工作节奏</h2><div class="toggle"><button id="events" aria-pressed="true">AI 活动</button><button id="tokens" aria-pressed="false">Codex Token</button></div></div>
+<div id="heat"></div><div id="heatText" aria-live="polite"></div></section>
+<section id="dayInfo" class="paper"></section>
+</div>
+<section id="quota" hidden></section>
+<section id="inspect" hidden>
+<div id="periodBar">
+<div class="toggle" id="presets" aria-label="选择核查时段"><button data-period="1">近 1 小时</button><button data-period="3">近 3 小时</button><button data-period="today">今天</button><button data-period="yesterday">昨天</button><button data-period="custom" aria-expanded="false" aria-controls="checkForm">自选时段</button></div>
+<button class="link" id="rangeEdit"><span id="rangeName"></span> <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+</div>
+<form id="checkForm" class="paper" hidden novalidate>
+<div class="row between"><h2>选择核查时段</h2><span id="editingHint" class="small"></span><button id="cancelRange" type="button" class="link">取消</button></div>
+<div class="timePair"></div>
+<div id="dateStrip" aria-label="最近七天"></div>
+<div class="rangeEnd"><details id="notes"><summary>补充你记下的额度（选填）</summary><div class="row"><label>起始剩余 %<input name="own1" type="text" id="own1" placeholder="0–100" inputmode="decimal" autocomplete="off"></label><label>结束剩余 %<input name="own2" type="text" id="own2" placeholder="0–100" inputmode="decimal" autocomplete="off"></label></div></details><button class="action" type="submit">查看结论</button></div>
+<div id="formError" role="alert"></div></form>
+<div id="checkResult"></div>
+</section>
+<footer><span id="footer"></span><div class="row"><button id="about">统计说明</button><button id="stopApp" hidden>退出刻度</button></div></footer>
+</main>
+<dialog id="modal" aria-labelledby="title"><div class="row between"><h2 id="title"></h2><form method="dialog"><button aria-label="关闭">✕</button></form></div><div id="details"></div></dialog>
+</body></html>

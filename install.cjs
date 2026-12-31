@@ -1,0 +1,182 @@
+#!/usr/bin/env node
+'use strict';
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+const {spawn,spawnSync}=require('node:child_process');
+const {createHash}=require('node:crypto');
+const {setTimeout:delay}=require('node:timers/promises');
+const {join}=path;
+const args=process.argv.slice(2),has=flag=>args.includes(flag);
+const mac=process.platform==='darwin',win=process.platform==='win32';
+const root=has('--root')?args[args.indexOf('--root')+1]:null;
+if(has('--root')&&(!root||root.startsWith('--')))throw Error('--root 需要隔离测试目录');
+const home=root?path.resolve(root):os.homedir();
+const data=mac?join(home,'Library','Application Support'):win?
+  (!root&&process.env.LOCALAPPDATA||join(home,'AppData','Local')):
+  (!root&&process.env.XDG_DATA_HOME||join(home,'.local','share'));
+const dir=join(data,'Kedu','app'),marker=join(dir,'.kedu-installed.json');
+const bundle=join(home,'Applications','刻度.app');
+const menu=win?join(!root&&process.env.APPDATA||join(home,'AppData','Roaming'),'Microsoft','Windows','Start Menu','Programs','刻度.lnk'):
+  join(data,'applications','kedu.desktop');
+const desktop=join(home,'Desktop',mac?'刻度.app':win?'刻度.lnk':'刻度.desktop');
+const url='http://127.0.0.1:18431';
+const stat=p=>fs.lstatSync(p,{throwIfNoEntry:false});
+const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
+const owned=stat(marker)?.isFile()?JSON.parse(fs.readFileSync(marker,'utf8')):null;
+const quote=s=>"'"+s.replaceAll("'","'\\''")+"'";
+const psQuote=s=>"'"+s.replaceAll("'","''")+"'";
+
+async function running(){
+  let r;
+  try {r=await fetch(url,{redirect:'manual',signal:AbortSignal.timeout(1200)});}
+  catch(e){if(e.cause?.code==='ECONNREFUSED')return false;throw Error('本机端口 18431 未响应');}
+  if(!r.ok||!(await r.text()).includes('<title>刻度 · AI 工作周报</title>'))throw Error('18431 端口已被其他应用占用');
+  return true;
+}
+async function stop(){
+  if(root||!owned||!await running())return;
+  const res=await fetch(url+'/api/stop',{method:'POST',headers:{'X-Kedu':'local'},redirect:'error',signal:AbortSignal.timeout(2000)});
+  if(!res.ok||!(await res.json()).ok)throw Error('请先关闭手动启动的刻度服务，再重试。');
+  for(let i=0;i<25;i++){await delay(100);if(!await running())return;}
+  throw Error('本机服务尚未退出，请稍后再试。');
+}
+async function open(){
+  if(root)throw Error('隔离测试目录不启动服务');
+  if(!await running()){
+    const env={...process.env,KEDU_INSTALLED:'1'};
+    const python=[env.PYTHON3,'python3','python'].filter(Boolean).find(exe=>{
+      const p=spawnSync(exe,['--version'],{encoding:'utf8',windowsHide:true,timeout:2500});
+      return p.status===0&&/^Python 3\./.test(p.stdout||p.stderr);
+    });
+    if(!python)console.log('未找到 Python 3，可使用 Codex 基础分析。');
+    env.PYTHON3=python||join(dir,'python-unavailable');
+    const child=spawn(process.execPath,[join(dir,'server.cjs'),'--no-open'],
+      {cwd:dir,env,detached:true,stdio:'ignore',windowsHide:true});
+    child.unref();
+    for(let i=0;i<50;i++){await delay(100);if(await running())break;}
+    if(!await running())throw Error('启动失败，请检查 Node 版本、完整安装包及本机 18431 端口。');
+  }
+  console.log('刻度已就绪  '+url);
+  const result=spawnSync(mac?'open':win?'explorer.exe':'xdg-open',[url],{windowsHide:true,stdio:'ignore',timeout:5000});
+  if(result.error||(!win&&result.status!==0))throw Error('请手动打开 '+url);
+}
+
+function launchers(files){
+  const entry=join(dir,'install.cjs'),args=root?' --root '+quote(home):'';
+  if(win){
+    const invoke="if(Test-Path -LiteralPath "+psQuote(process.execPath)+"){& "+psQuote(process.execPath)+" "+psQuote(entry)+" --open}else{& node.exe "+psQuote(entry)+" --open}";
+    const command="& { $ErrorActionPreference='Stop';try { "+invoke+"; if ($LASTEXITCODE -ne 0){throw 'failed'} } catch { Add-Type -AssemblyName PresentationFramework; [Windows.MessageBox]::Show('刻度启动失败，请检查 Node.js 20+ 和端口 18431。') } }";
+    const tmp=fs.mkdtempSync(join(root?home:os.tmpdir(),'kedu-'));
+    try{
+      const lnk=join(tmp,'entry.lnk');
+      const script=`$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:KEDU_LINK)
+$s.TargetPath=(Get-Command powershell.exe).Source
+$s.Arguments=$env:KEDU_ARGS
+$s.IconLocation=$env:KEDU_ICON
+$s.WindowStyle=7
+$s.Save()`;
+      const r=spawnSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',script],{windowsHide:true,env:{...process.env,
+        KEDU_LINK:lnk,KEDU_ICON:join(dir,'kedu.ico'),KEDU_ARGS:'-NoProfile -NonInteractive -WindowStyle Hidden -Command "'+command+'"'}});
+      if(r.status!==0)throw Error('无法创建开始菜单快捷方式。');
+      files.set(menu,fs.readFileSync(lnk));
+    }finally{fs.rmSync(tmp,{recursive:true,force:true});}
+  }else{
+    const launcher=mac?join(bundle,'Contents','MacOS','Kedu'):join(dir,'open.sh');
+    const alert=mac?`/usr/bin/osascript -e 'display alert "刻度启动失败" message "请检查 Node.js 20 及以上版本和端口 18431，或手动打开 http://127.0.0.1:18431。"'`:
+      `notify-send '刻度启动失败' '请检查 Node.js 20 及以上版本和端口 18431。'`;
+    files.set(launcher,`#!/bin/sh
+export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+for node in ${quote(process.execPath)} node ${mac?'/Applications/ChatGPT.app/Contents/Resources/node "$HOME/Applications/ChatGPT.app/Contents/Resources/node"':''}; do
+  if "$node" -e 'process.exit(+process.versions.node.split(".")[0]<20?1:0)' 2>/dev/null; then
+    "$node" ${quote(entry)} --open${args} && exit 0
+    break
+  fi
+done
+${alert}
+exit 1
+`);
+    if(mac){
+      files.set(join(bundle,'Contents','Resources','kedu.icns'),files.get(join(dir,'kedu.icns')));
+      files.set(join(bundle,'Contents','Info.plist'),`<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>local.kedu.week</string>
+<key>CFBundleName</key><string>刻度</string>
+<key>CFBundleDisplayName</key><string>刻度</string>
+<key>CFBundleExecutable</key><string>Kedu</string>
+<key>CFBundleIconFile</key><string>kedu.icns</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>LSUIElement</key><true/>
+</dict></plist>\n`);
+    }else{
+      const exec=launcher.replace(/["`$\\]/g,'\\$&').replaceAll('%','%%');
+      files.set(menu,`[Desktop Entry]
+Type=Application
+Name=刻度
+Exec="${exec}"
+Icon=${join(dir,'kedu.png')}
+Terminal=false
+Categories=Utility;
+`);
+    }
+  }
+  if(has('--desktop')||owned?.desktop)files.set(desktop,mac?null:files.get(menu));
+}
+
+async function main(){
+  if(+process.versions.node.split('.')[0]<20)throw Error('请使用 Node.js 20 或更高版本。');
+  if(has('--stop')){await stop();return;}
+  if(has('--open')){if(!owned)throw Error('请先安装刻度。');return open();}
+  const files=new Map(),uninstall=has('--uninstall');
+  if(!uninstall){
+    const list=fs.readFileSync(join(__dirname,'install-files.txt'),'utf8').trim().split(/\r?\n/);
+    for(const name of list){
+      if(!/^(?:vendor\/)?[\p{L}\d_-][\p{L}\d._-]*$/u.test(name))throw Error('安装清单文件名无效。');
+      const source=join(__dirname,name);
+      if(!stat(source)?.isFile())throw Error('请先完整解压安装包，缺少 '+name);
+      files.set(join(dir,name),fs.readFileSync(source));
+    }
+    for(const name of ['install.cjs','server.cjs','index.html','kedu.icns','kedu.png','kedu.ico'])
+      if(!files.has(join(dir,name)))throw Error('安装清单缺少 '+name);
+    if(root)fs.mkdirSync(home,{recursive:true});
+    launchers(files);
+  }else if(!owned){console.log('没有检测到本安装器创建的刻度。');return;}
+  if(!owned&&(stat(dir)||mac&&stat(bundle)))throw Error('目标目录已存在，未覆盖任何内容。');
+  const dirs=new Set(),old=new Map();
+  for(const [key,digest] of Object.entries(owned?.files||{})){
+    const p=key==='@desktop'?desktop:key==='@menu'?menu:key.startsWith('@mac/')?join(bundle,key.slice(5)):join(dir,key);
+    if(p!==menu&&p!==desktop&&!p.startsWith(dir+path.sep)&&!p.startsWith(bundle+path.sep))throw Error('安装记录无效');
+    old.set(p,digest);
+  }
+  // Never replace a foreign shortcut, linked folder or modified file.
+  for(const p of new Set([...old.keys(),...files.keys()])){
+    for(let d=path.dirname(p);d===dir||d===bundle||d.startsWith(dir+path.sep)||d.startsWith(bundle+path.sep);d=path.dirname(d)){
+      if(stat(d)?.isSymbolicLink())throw Error('安装目录存在符号链接，请检查。');
+      dirs.add(d);
+    }
+    const s=stat(p);if(!s)continue;
+    const valid=mac&&p===desktop?s.isSymbolicLink()&&fs.readlinkSync(p)===bundle:s.isFile()&&hash(fs.readFileSync(p))===old.get(p);
+    if(!valid||!old.has(p))throw Error('保留已有文件，操作已取消。请先移走 '+p);
+  }
+  await stop();
+  for(const p of old.keys())if(!files.has(p))fs.rmSync(p,{force:true});
+  if(uninstall){
+    fs.unlinkSync(marker);
+    for(const d of [...dirs].sort((a,b)=>b.length-a.length))if(stat(d)&&!fs.readdirSync(d).length)fs.rmdirSync(d);
+    console.log('刻度已卸载，保留统计与其他文件。');return;
+  }
+  const record={desktop:files.has(desktop),files:{}};
+  for(const [p,body] of files){
+    fs.mkdirSync(path.dirname(p),{recursive:true});
+    if(body===null){if(!stat(p))fs.symlinkSync(bundle,p);}
+    else{
+      fs.writeFileSync(p,body);
+      if(!win&&(/(\.command|\.desktop|\.sh|\/MacOS\/Kedu)$/.test(p)))fs.chmodSync(p,0o755);
+    }
+    const key=p===desktop?'@desktop':p===menu?'@menu':p.startsWith(bundle+path.sep)?'@mac/'+path.relative(bundle,p):path.relative(dir,p);
+    record.files[key]=body===null?null:hash(body);
+  }
+  fs.writeFileSync(marker,JSON.stringify(record));
+  console.log('刻度已安装到 '+dir+'\n入口 '+(mac?bundle:menu));
+  if(!has('--no-open')&&!root)await open();
+}
+main().catch(e=>{console.error(e.message);process.exitCode=1});
