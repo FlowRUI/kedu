@@ -22,6 +22,7 @@ const url='http://127.0.0.1:18431';
 const stat=p=>fs.lstatSync(p,{throwIfNoEntry:false});
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const owned=stat(marker)?.isFile()?JSON.parse(fs.readFileSync(marker,'utf8')):null;
+const menuBar=mac&&(has('--menubar')||owned?.menuBar===true);
 const quote=s=>"'"+s.replaceAll("'","'\\''")+"'";
 const psQuote=s=>"'"+s.replaceAll("'","''")+"'";
 
@@ -41,6 +42,10 @@ async function stop(){
 }
 async function open(){
   if(root)throw Error('隔离测试目录不启动服务');
+  if(menuBar){
+    if(spawnSync('/usr/bin/open',[bundle]).status!==0)throw Error('请从桌面打开刻度。');
+    return;
+  }
   if(!await running()){
     const env={...process.env,KEDU_INSTALLED:'1'};
     const python=[env.PYTHON3,'python3','python'].filter(Boolean).find(exe=>{
@@ -83,7 +88,7 @@ $s.Save()`;
     const launcher=mac?join(bundle,'Contents','MacOS','Kedu'):join(dir,'open.sh');
     const alert=mac?`/usr/bin/osascript -e 'display alert "刻度启动失败" message "请检查 Node.js 20 及以上版本和端口 18431，或手动打开 http://127.0.0.1:18431。"'`:
       `notify-send '刻度启动失败' '请检查 Node.js 20 及以上版本和端口 18431。'`;
-    files.set(launcher,`#!/bin/sh
+    if(!menuBar)files.set(launcher,`#!/bin/sh
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 for node in ${quote(process.execPath)} node ${mac?'/Applications/ChatGPT.app/Contents/Resources/node "$HOME/Applications/ChatGPT.app/Contents/Resources/node"':''}; do
   if "$node" -e 'process.exit(+process.versions.node.split(".")[0]<20?1:0)' 2>/dev/null; then
@@ -103,10 +108,25 @@ exit 1
 <key>CFBundleDisplayName</key><string>刻度</string>
 <key>CFBundleExecutable</key><string>Kedu</string>
 <key>CFBundleIconFile</key><string>kedu.icns</string>
-<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleVersion</key><string>${menuBar?'2':'1'}</string>
+${menuBar?'<key>KeduNode</key><string>'+process.execPath.replaceAll('&','&amp;').replaceAll('<','&lt;')+'</string>':''}
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSUIElement</key><true/>
 </dict></plist>\n`);
+      if(menuBar){
+        const tmp=fs.mkdtempSync(join(root?home:os.tmpdir(),'kedu-build-'));
+        const app=join(tmp,'刻度.app'),contents=join(app,'Contents');
+        try{
+          for(const part of ['MacOS','Resources'])fs.mkdirSync(join(contents,part),{recursive:true});
+          for(const name of ['Info.plist','Resources/kedu.icns'])
+            fs.writeFileSync(join(contents,name),files.get(join(bundle,'Contents',name)));
+          const build=spawnSync('/usr/bin/swiftc',['-parse-as-library','-target',(process.arch==='arm64'?'arm64':'x86_64')+'-apple-macosx13.0','-O',join(__dirname,'MenuBar.swift'),'-o',join(contents,'MacOS/Kedu')],{stdio:'inherit'});
+          if(build.status!==0)throw Error('菜单栏编译失败，原安装未更改。');
+          if(spawnSync('/usr/bin/codesign',['--force','--sign','-',app],{stdio:'inherit'}).status!==0)throw Error('菜单栏本地签名失败。');
+          for(const name of ['MacOS/Kedu','_CodeSignature/CodeResources'])
+            files.set(join(bundle,'Contents',name),fs.readFileSync(join(contents,name)));
+        }finally{fs.rmSync(tmp,{recursive:true,force:true})}
+      }
     }else{
       const exec=launcher.replace(/["`$\\]/g,'\\$&').replaceAll('%','%%');
       files.set(menu,`[Desktop Entry]
@@ -161,15 +181,22 @@ async function main(){
   for(const p of old.keys())if(!files.has(p))fs.rmSync(p,{force:true});
   if(uninstall){
     fs.unlinkSync(marker);
+    fs.rmSync(join(dir,'.kedu-tibo.json'),{force:true});
     for(const d of [...dirs].sort((a,b)=>b.length-a.length))if(stat(d)&&!fs.readdirSync(d).length)fs.rmdirSync(d);
     console.log('刻度已卸载，保留统计与其他文件。');return;
   }
-  const record={desktop:files.has(desktop),files:{}};
+  const record={desktop:files.has(desktop),menuBar,files:{}};
   for(const [p,body] of files){
     fs.mkdirSync(path.dirname(p),{recursive:true});
     if(body===null){if(!stat(p))fs.symlinkSync(bundle,p);}
     else{
-      fs.writeFileSync(p,body);
+      if(menuBar&&p.endsWith('/MacOS/Kedu')){
+        const tmp=fs.mkdtempSync(join(path.dirname(p),'build-'));
+        try{
+          fs.writeFileSync(join(tmp,'Kedu'),body,{mode:0o755});
+          fs.renameSync(join(tmp,'Kedu'),p);
+        }finally{fs.rmSync(tmp,{recursive:true,force:true})}
+      }else fs.writeFileSync(p,body);
       if(!win&&(/(\.command|\.desktop|\.sh|\/MacOS\/Kedu)$/.test(p)))fs.chmodSync(p,0o755);
     }
     const key=p===desktop?'@desktop':p===menu?'@menu':p.startsWith(bundle+path.sep)?'@mac/'+path.relative(bundle,p):path.relative(dir,p);

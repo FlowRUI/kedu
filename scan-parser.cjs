@@ -7,7 +7,7 @@ const versionPattern = /^\d+(\.\d+){1,3}(?:-(?:alpha|beta|rc)\.\d+)?$/;
 const integer = n => Number.isSafeInteger(n) && n >= 0;
 
 function createParser(fzstd) {
-  const threads = new Map(), logs = new Map();
+  const threads = new Map(), logs = new Map(), parents = new Map(), agents = new Map();
   function session(id) {
     if (!threads.has(id)) threads.set(id, threads.size + 1);
     return threads.get(id);
@@ -27,7 +27,12 @@ function createParser(fzstd) {
       if (!p || typeof p !== 'object') { log.invalid++; return; }
       if (row.type === 'session_meta') {
         sid=session(p.id || p.session_id || Symbol());
-        sub=!!(p.source?.subagent || p.source === 'subagent' || p.parent_thread_id);
+        const spawn=p.source?.subagent?.thread_spawn;
+        const parent=spawn?.parent_thread_id || p.parent_thread_id;
+        sub=!!(p.source?.subagent || p.source === 'subagent' || parent);
+        if(parent) parents.set(p.id || p.session_id,parent);
+        if(/^\/root(?:\/[\w-]{1,40})+$/.test(spawn?.agent_path))
+          agents.set(sid,spawn.agent_path.split('/').at(-1));
         version=typeof p.cli_version === 'string' && versionPattern.test(p.cli_version) ? p.cli_version : '';
         model='';
         return;
@@ -115,6 +120,23 @@ function createParser(fzstd) {
     }
     return out;
   }
-  return {add,finish};
+  function labels(events,names) {
+    const active=new Set(events.map(e=>e.sid));
+    const titles={},subs=new Set(events.filter(e=>e.sub).map(e=>e.sid));
+    for(const [id,sid] of threads){
+      if(!active.has(sid)) continue;
+      if(parents.has(id)) subs.add(sid);
+      const seen=new Set();
+      for(let key=id; key && !seen.has(key); key=parents.get(key)){
+        if(names.has(key)){
+          titles[sid]=names.get(key)+(key!==id&&agents.has(sid)?' · '+agents.get(sid):'');
+          break;
+        }
+        seen.add(key);
+      }
+    }
+    return {titles,subIds:[...subs]};
+  }
+  return {add,finish,labels};
 }
 module.exports={createParser};

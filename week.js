@@ -5,7 +5,8 @@ function summarize(rows){
   let input=0,cached=0,output=0;
   const sessions=new Set();
   for(const [,id,i,c,o] of rows){sessions.add(id);input+=i;cached+=c;output+=o}
-  return {count:rows.length,sessions:sessions.size,input,cached,output,total:input+output,fresh:input-cached,hit:input?cached/input:null};
+  const fresh=input-cached;
+  return {count:rows.length,sessions:sessions.size,input,cached,output,total:input+output,fresh,hit:input?cached/input:null,average:rows.length?Math.round(fresh/rows.length):null};
 }
 function organize(raw){
   const days=[];
@@ -53,4 +54,33 @@ function check(data,from,to){
   const delta=inner.length>1&&last.t>first.t&&!split&&last.used>=first.used?last.used-first.used:null;
   return {before,after,first,last,split,delta,n:inner.length,rows,stats:summarize(rows)};
 }
-if(typeof module!=='undefined')module.exports={organize,check,summarize};
+function quotaBudget(latest,until){
+  const reset=latest?.[2]*1000||null;
+  const remaining=latest&&(!reset||reset>until)?100-latest[1]:null;
+  const hours=reset>until?(reset-until)/3600000:null;
+  const budget=hours==null?null:Math.round(remaining/Math.max(hours/24,1)*10)/10;
+  const countdown=hours==null?'—':hours<1?'不足 1 小时':(hours>=24?Math.floor(hours/24)+'天':'')+Math.floor(hours%24)+'小时';
+  return {reset,remaining,budget,countdown};
+}
+function menuSummary(raw){
+  const {days,latest,windows}=organize(raw),today=days[6];
+  const plan=quotaBudget(latest,raw.until);
+  let trend=[];
+  if(today.drop!=null && plan.reset>raw.until){
+    const midnight=+new Date(today.date+'T00:00:00');
+    const points=windows.at(-1).points.filter(p=>p.t>=midnight);
+    // Keep both ends of each bucket so sampling cannot invent an hour-long gap.
+    const width=Math.min(3600000,Math.ceil((points.at(-1).t-points[0].t+1)/24));
+    const bucket=p=>Math.floor((p.t-points[0].t)/width);
+    trend=points.filter((p,i)=>points.length<=48 || !i || i===points.length-1 ||
+      bucket(p)!==bucket(points[i-1]) || bucket(p)!==bucket(points[i+1])).map(p=>[p.t,100-p.used]);
+  }
+  const pulse=today.pulse;
+  return {until:raw.until,observed:latest?.[0],...plan,trend,
+    tiboDeadline:raw.tibo?.kind==='scheduled'?raw.tibo.deadline:null,
+    drop:today.drop,score:pulse?.score,hit:today.hit,count:today.count,average:today.average,
+    sessions:today.sessions,scores:days.map(d=>d.pulse?.score??null),
+    main:pulse?.main,sub:pulse?.sub,done:pulse?.done,
+    partial:!!(raw.failed||raw.invalid)};
+}
+if(typeof module!=='undefined')module.exports={organize,check,summarize,quotaBudget,menuSummary};

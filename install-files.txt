@@ -1,11 +1,13 @@
 README.md
 install-files.txt
 install.cjs
+MenuBar.swift
 index.html
 style.css
 view.js
 week.js
 server.cjs
+tibo.cjs
 scan-parser.cjs
 scan.cjs
 pulse.py

@@ -1,24 +1,56 @@
-# 刻度 · Codex 工作周报
+# 刻度 · 看懂你的 Codex 用量
 
-查看这台电脑最近七天的 Codex 周额度、Token 和 AI 工作强度。选一段时间，就能看到额度前后变化、本机请求和数据缺口。
+**下一轮长任务，今天还跑得动吗？** 点一下 Mac 菜单栏，就能看到周额度还剩多少、离重置多久、今天的 AI 工作强度。想知道额度掉得最快的那段时间做了什么，再点进看板。
 
-## 发给 Codex 的一句话
+[下载最新版](https://github.com/FlowRUI/kedu/releases/latest) · [一分钟上手](#一句话安装) · [使用说明](使用说明.md)
 
-> 请按 https://github.com/FlowRUI/kedu 的 README 在本机安装「刻度」，创建桌面图标并打开周报。
+<img src="https://raw.githubusercontent.com/FlowRUI/kedu/main/docs/menu.png" width="366" alt="刻度菜单栏浮窗，展示剩余额度、日均预算和工作强度">
 
-适用于能在你电脑上操作文件、运行命令的 Codex。安装完成后，从桌面双击 **刻度**，或在系统应用中搜索 **刻度**。只要本机服务还在运行，也可访问 [本机周报](http://127.0.0.1:18431/)。每台电脑各自安装，独立统计。
+*界面截图使用演示数据。刻度是独立开发的本机工具，免费使用，无需注册或 API 密钥。*
+
+## 一句话安装
+
+把下面这句话发给能在你电脑上运行命令的 Codex。
+
+> 请按 https://github.com/FlowRUI/kedu 的 README 安装刻度，Mac 优先用菜单栏版，创建桌面图标并打开。
+
+装好以后，Mac 点右上角的波形。其他桌面系统双击「刻度」。服务运行时也能打开[本机看板](http://127.0.0.1:18431/#week)。
+
+## 看一眼，再决定要不要点进去
+
+| 我想知道 | 在刻度里这样看 |
+| --- | --- |
+| 剩下的额度够用几天？ | 周额度卡显示剩余百分比和常规重置时间。日均参考预算把余量按剩余时间均分。 |
+| 刚才忙了两小时，额度掉在哪段？ | 按时段对比首尾快照，顺着曲线看当时活跃的会话、未缓存输入和缓存命中率。 |
+| 同时跑了几个任务？ | 会话用标题显示，默认列出前三，展开后可以区分主会话与子代理。 |
+| 这周哪天最忙？ | 在七天趋势里切换工作强度、额度降幅、Token 和命中率。点一天，看六维评分和 24 小时热力图。 |
+| Tibo 又预告提前重置了吗？ | 在「… → Tibo 探测器」手动开启。每晚查一次公开公告，预告与实际额度分开展示。 |
+
+![刻度首页与七天趋势，演示数据](https://raw.githubusercontent.com/FlowRUI/kedu/main/docs/overview.png)
+
+**工作节奏有两种看法。** 粉色看消息和工具调用等活动的密度，紫色看 Codex 输入和输出的总量。一次长上下文请求就可能带来很高的 Token 量。工作强度分数只帮你回顾节奏，不能换算成工时或绩效。
+
+![工作强度与小时热力图，演示数据](https://raw.githubusercontent.com/FlowRUI/kedu/main/docs/rhythm.png)
 
 ## 安装步骤
 
-1. 从 [最新发布](https://github.com/FlowRUI/kedu/releases/latest) 下载 [kedu.zip](https://github.com/FlowRUI/kedu/releases/latest/download/kedu.zip) 和 [SHA256SUMS.txt](https://github.com/FlowRUI/kedu/releases/latest/download/SHA256SUMS.txt)，校验压缩包的 SHA-256，再完整解压到临时目录。若发布附件暂时无法下载，可改用本仓库的 `v1.0.0` 标签源码。不要覆盖已存在的个人目录。
-2. 检查本机 **Node.js 20 或更新版本**。macOS 如果没有 `node` 命令，可以检查 `/Applications/ChatGPT.app/Contents/Resources/node` 或 `/Applications/Codex.app/Contents/Resources/node` 是否存在、版本是否合适。工作强度需要 Python 3.9 或更新版本，缺少 Python 时仍可查看 Codex 用量和额度。
-3. 在含 `install.cjs` 的目录中运行下方命令。如果使用应用内附带的 Node，请把 `node` 换成它的完整路径。无需管理员权限、npm 安装、API 密钥或额外登录。
+1. 从[最新发布](https://github.com/FlowRUI/kedu/releases/latest)下载 [kedu.zip](https://github.com/FlowRUI/kedu/releases/latest/download/kedu.zip) 和 [SHA256SUMS.txt](https://github.com/FlowRUI/kedu/releases/latest/download/SHA256SUMS.txt)，校验 SHA-256 后完整解压到临时目录。附件不可用时可使用仓库的 `v1.1.0` 标签。请勿覆盖已有个人目录。
+2. 使用 Node.js 20 或更新版本。macOS 找不到 `node` 时，可检查 `/Applications/ChatGPT.app/Contents/Resources/node` 或 `/Applications/Codex.app/Contents/Resources/node` 并用可用的绝对路径运行。工作强度需要 Python 3.9 或更新版本。缺少 Python 时仍可查看额度与用量。无需 npm 安装。
+3. 在含 `install.cjs` 的目录中选择一种安装方式。
+
+**Mac 菜单栏版** 需要 macOS 13 及以上、Swift 命令行工具和 `codesign`。应用在本机编译并做本地签名，未经 Apple 公证。装好后点击波形或双击桌面图标，按「打开看板」进入详情。
+
+```sh
+node install.cjs --menubar --desktop
+```
+
+**普通版** 适合 Windows、Linux 桌面和未安装 Swift 的 Mac，安装后自动打开本机看板。
 
 ```sh
 node install.cjs --desktop
 ```
 
-4. 安装器会创建用户级入口，启动本地服务并打开浏览器。若浏览器未弹出，请打开 [http://127.0.0.1:18431/](http://127.0.0.1:18431/)。初次扫描可能需要几十秒。页面能显示周报或“没有找到最近七天的用量记录”，即表示启动成功。安装和排查期间请勿上传本地日志、截图或统计文件。
+首次扫描可能需要几十秒。普通版在 macOS 做过本地验证，Windows 和 Linux 的入口尚未做实机验证。公司设备可能限制运行应用，请在能读取自己 Codex 记录的电脑上安装。
 
 ### 以后怎么打开
 
@@ -32,7 +64,7 @@ macOS 已做本地验证。Windows 和 Linux 提供启动入口，尚未在对�
 
 ### 退出、更新与卸载
 
-关闭浏览器标签页后，服务仍可在本机访问。点击页面底部的「退出刻度」即可停止。不会设置开机自启。
+关闭浏览器标签页后，服务仍可在本机访问。点击右上角「… → 退出刻度」即可停止。不会设置开机自启。菜单栏版升级时会保留安装方式，换过 Node 路径请重新运行安装器。
 
 在解压目录中可以使用以下命令，也可以让 Codex 帮你运行。更新时重新下载最新版，校验、解压并再次运行安装命令。
 
@@ -46,8 +78,10 @@ macOS 已做本地验证。Windows 和 Linux 提供启动入口，尚未在对�
 
 ## 数据范围
 
+- **默认离线。** 可选的 Tibo 探测器只向 [Codex Resets](https://codex-resets.com/) 请求公开状态。首次开启立即检查，以后按电脑本地时间每晚 21:00 检查，错过后恢复运行补一次。站点可看到网络请求的 IP 和客户端名称。不会向它发送本地日志、标题、额度或账号信息。预告不能保证你的账号获得重置，不会自动使用重置卡。
+
 - 服务只监听 `127.0.0.1:18431`。程序读取本地日志，不上传统计，不跨设备同步，不需要公开你的账号或提示词。其他用户拿到的只有程序。访问权限足够的本机程序仍可读取本机统计。
 - 额度显示本机日志里最新的周额度快照。它可能反映同一账号在其他设备上的消耗。请求与 Token 统计只覆盖本机可读记录，无法据此证明单个会话实际扣掉的额度。
-- 「今日有多忙」还会读取本机 Antigravity、Claude Code 和 Codex 的活动统计。导出的个人周报可能包含使用习惯。若要推荐给别人，请点「分享安装」。
+- 「今日有多忙」还会读取本机 Antigravity、Claude Code 和 Codex 的活动统计。导出的个人周报可能包含使用习惯。若要推荐给别人，请点「分享安装」。会话标题仅显示在本机看板，导出周报不含标题。
 
 详见[使用说明](使用说明.md)。本项目包含 AI Daily Pulse 采集器与 fzstd，保留其 [AI Daily Pulse 许可](vendor/pulse-LICENSE) 和 [fzstd 许可](vendor/fzstd-LICENSE)。

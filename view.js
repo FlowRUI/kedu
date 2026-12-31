@@ -9,33 +9,53 @@ const percent=v=>v==null?'—':n(100*v)+'%';
 const rest=s=>n(100-s.used)+'%';
 const compact=v=>v>=1e8?n(v/1e8)+' 亿':v>=1e4?n(v/1e4)+' 万':n(v);
 const safe=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
-const source={codex:'Codex',antigravity:'Antigravity',claude:'Claude Code',claude_code:'Claude Code'};
-const names={week:'AI 工作周报',quota:'周额度明细',inspect:'时段核查'};
+const names={week:'本机用量',quota:'周额度走势',inspect:'会话用量'};
 const tab=()=>Object.hasOwn(names,location.hash.slice(1))?location.hash.slice(1):'week';
 let data,selected=6,heatMode='events',metric='drop',busy=false;
 function navigate(){
   const k=tab();
   for(const t of Object.keys(names))$(t).hidden=!data||k!==t;
+  $('brand').hidden=k!=='week';
+  $('back').hidden=k==='week';
+  $('pagehead').hidden=k==='inspect';
+  $('lookup').hidden=!data||k==='inspect';
   $('heading').textContent=names[k];
-  for(const a of document.querySelectorAll('nav a')){
-    if(a.hash==='#'+k)a.setAttribute('aria-current','page');
-    else a.removeAttribute('aria-current');
-  }
+  $('tiboNotice').hidden=k==='inspect'||!$('tiboMessage').textContent;
+  if(data&&k==='week'){
+    const d=data.days[6];
+    $('heading').textContent=d.drop==null?(d.readings==='跨段'?'今天的周额度分段记录':'今天的用量'):d.drop===0?'今天的周额度首尾读数相同':'周额度今天下降了 '+n(d.drop)+' 个百分点';
+    $('dates').textContent=(d.drop!=null?'本机快照 '+d.readings+'　·　':'')+(data.latest?'最近快照 '+stamp(data.latest[0]):'本机近七天');
+  }else if(data)$('dates').textContent=cnDate(data.start)+' – '+cnDate(data.until);
   if(data&&k==='week')draw();
   if(data&&k==='inspect'&&$('checkForm').hidden){
     if(preset==='custom'&&fromTime>=data.start)inspect();
     else initPeriod(preset==='custom'?'1':preset);
   }
 }
-window.addEventListener('hashchange',()=>{navigate();window.scrollTo(0,0)});
+window.addEventListener('hashchange',e=>{
+ const viaQuota=tab()==='inspect'&&new URL(e.oldURL).hash==='#quota';
+ $('back').href=viaQuota?'#quota':'#week';
+ $('back').textContent=viaQuota?'‹ 返回额度走势':'‹ 返回首页';
+ navigate();window.scrollTo(0,0);if(data&&location.hash==='#work')showWork();
+});
+function toggleActions(show){
+ $('actions').hidden=!show;
+ $('more').setAttribute('aria-expanded',show);
+}
+$('more').onclick=()=>toggleActions($('actions').hidden);
+document.addEventListener('click',e=>{if(!e.target.closest('#more'))toggleActions(false)});
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'&&!$('actions').hidden){toggleActions(false);$('more').focus()}
+});
+$('lookup').onclick=()=>{initPeriod('1');location.hash='inspect'};
 function modal(title,body){
  $('title').textContent=title;$('details').innerHTML=body;
  $('modal').showModal();$('modal').scrollTop=0;
 }
 
 $('shareInstall').onclick=()=>{
- modal('分享刻度',`<p class="inviteText">把下面这句话发给另一台电脑上的 Codex，就能请它下载安装并创建桌面图标。</p>
- <div class="invite" id="invite">请按 https://github.com/FlowRUI/kedu 的 README 在本机安装「刻度」，创建桌面图标并打开周报。</div>
+ modal('分享刻度',`<p class="inviteText">把这句话发给能操作本机的 Codex，即可安装最新版本。</p>
+ <div class="invite" id="invite">请按 https://github.com/FlowRUI/kedu 的 README 安装刻度，Mac 优先用菜单栏版，创建桌面图标并打开。</div>
  <div class="inviteActions"><button class="action" id="copyInvite">复制安装指令</button><a class="link" href="https://github.com/FlowRUI/kedu/releases/latest" target="_blank" rel="noopener noreferrer">手动下载 ↗</a></div>
  <p class="small" id="inviteHint" role="status">装好后双击桌面「刻度」，或在系统应用里搜索「刻度」。每台电脑只读取自己的记录。</p>`);
  $('copyInvite').onclick=async()=>{
@@ -50,7 +70,7 @@ $('shareInstall').onclick=()=>{
  };
 };
 $('stopApp').onclick=()=>{
- modal('退出刻度',`<p class="inviteText">关闭本机服务后，可以随时从桌面图标重新打开。</p><button class="action" id="confirmStop">停止本机服务</button>`);
+ modal('退出刻度',`<p class="inviteText">${data.menuBar?'菜单栏图标将一同退出。':''}关闭本机服务后，可以随时从桌面图标重新打开。</p><button class="action" id="confirmStop">停止本机服务</button>`);
  $('confirmStop').onclick=async()=>{
    try{
      const r=await fetch('/api/stop',{method:'POST',headers:{'X-Kedu':'local'}});
@@ -64,21 +84,67 @@ $('stopApp').onclick=()=>{
 };
 let timer;
 const cnDate=t=>(new Date(t).getMonth()+1)+'月'+new Date(t).getDate()+'日';
-const colors={drop:'#007aff',score:'#ff2d55',volume:'#9052ea'};
+function tiboMessage(){
+ const t=data.tibo;
+ if(!t)return '';
+ const limit=t.deadline?cnDate(t.deadline)+' '+time(t.deadline)+' 前':'';
+ switch(t.kind){
+  case 'scheduled':return limit?'Tibo 预告 · '+limit+'可能提前重置':'Tibo 已预告额外重置，时间待定';
+  case 'reported':return 'Tibo 已发布重置消息，本机尚未确认';
+  case 'recovered':return stamp(t.observed)+' 本机观测到周额度回升';
+  case 'cardSoon':return 'Tibo 预告 · '+limit+'可能发放重置卡';
+  case 'card':return 'Tibo 发布了重置卡消息，领取后需手动使用';
+  default:return '';
+ }
+}
+function showDetector(){
+ const t=data.tibo,reset=data.latest?.[2]*1000,info=tiboMessage();
+ const label=!t?'已关闭':t.kind==='offline'?'这次未能获取公告':t.kind==='elapsed'?'预告时间已过，尚未确认重置':'未发现新的重置预告';
+ const source=t?.id&&/^\d{15,22}$/.test(t.id)?`<a class="link" href="https://x.com/thsottiaux/status/${t.id}" target="_blank" rel="noreferrer">Tibo 原帖 ↗</a>`:'';
+ modal('Tibo 探测器',`<p class="tiboTime">${info||label}</p>
+ <p>本机周额度${reset&&reset>Date.now()?'常规重置时间为 '+cnDate(reset)+' '+time(reset):'暂无有效重置时间'}。额外重置可能只覆盖部分账号，预告时间仅供参考。余量和预算根据本机新快照更新。</p>
+ <div class="tiboLinks">${source}<a class="link" href="https://codex-resets.com/" target="_blank" rel="noreferrer">数据来自 Codex Resets ↗</a></div>
+ <div class="tiboSetting row between"><div><b>每晚 21:00 检查</b><p class="small">${t?'上次检查 '+stamp(t.checked):'按电脑所在时区'}</p></div><button id="toggleTibo" class="${t?'link':'action'}">${t?'关闭探测':'开启探测'}</button></div>
+ <p class="small inviteText">开启时立即查询，之后每天读取一次第三方公开公告。睡眠或退出期间错过的检查会在恢复运行时补一次。不会发送会话、额度或账号信息。</p>`);
+ const button=$('toggleTibo');
+ button.onclick=async()=>{
+   button.disabled=true;button.textContent=t?'关闭中…':'查询中…';
+   try{
+     const r=await fetch('/api/tibo/'+(t?'off':'on'),{method:'POST',headers:{'X-Kedu':'local'}});
+     if(!r.ok)throw Error();
+     data.tibo=await r.json();
+     renderDetector();
+     if($('modal').open&&button.isConnected)showDetector();
+   }catch{button.disabled=false;button.textContent='重试'}
+ };
+}
+function renderDetector(){
+ $('tibo').hidden=!!window.KEDU||!data.installed;
+ const message=tiboMessage();
+ $('tiboMessage').innerHTML=message?`<svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M8 8a6 6 0 0 0 0 8m8 0a6 6 0 0 0 0-8M5 5a10 10 0 0 0 0 14m14 0a10 10 0 0 0 0-14"/></svg>${message} ›`:'';
+ $('tiboNotice').hidden=tab()==='inspect'||!message;
+}
+$('tibo').onclick=$('tiboMessage').onclick=showDetector;
+
+function showWork(){
+ selected=6;metric='score';dayView();
+ $('workDetails').open=true;
+ requestAnimationFrame(()=>$('workDetails').scrollIntoView({block:'start'}));
+}
+const colors={drop:'#007aff',score:'#ff2d55',volume:'#9052ea',cache:'#008b85'};
 function meter(){
- const {latest:q,days,total,windows}=data,today=days[6].pulse;
- const last=windows.at(-1),samples=q?.[2]?last?.points||[]:[];
- const remaining=q?Math.max(0,100-q[1]):null;
- const expiry=q?.[2]?cnDate(q[2]*1000)+' '+time(q[2]*1000):'';
+ const {latest:q,days,windows}=data,today=days[6];
+ const {remaining,reset,countdown,budget}=quotaBudget(q,data.until);
+ const samples=remaining!=null&&reset?windows.at(-1)?.points||[]:[];
+ const expiry=reset?cnDate(reset)+' '+time(reset):'';
  const quotaSeries=samples.filter((v,i)=>i===samples.length-1||i%Math.ceil(samples.length/36)===0).map(p=>100-p.used);
- const scoreSeries=days.map(d=>d.pulse?.score),volumes=days.map(d=>d.total);
- const [volume,unit='']=compact(total.total).split(' ');
  const cards=[
-   ['drop','周额度剩余','M13.5 1 4 14h7l-1 9L20 9h-7.5z',n(remaining),'%',expiry?expiry+(q[2]*1000>data.until?' 重置':' 已重置'):'暂无重置时间',quotaSeries,'额度明细'],
-   ['score','今日工作强度','M12 21C10 19 2 14 2 8a5.4 5.4 0 0 1 10-3 5.4 5.4 0 0 1 10 3c0 6-8 11-10 13Z',n(today?.score),'分',today?.badge||'暂无强度记录',scoreSeries,'工作强度趋势'],
-   ['volume','七天 Token','M2 7l10-5 10 5-10 5z M2 12l2-1 8 4 8-4 2 1-10 5z M2 17l2-1 8 4 8-4 2 1-10 5z',volume,unit,n(total.count)+' 次请求',volumes,'Token 趋势']
+   ['drop','周额度剩余','M13.5 1 4 14h7l-1 9L20 9h-7.5z',n(remaining),remaining==null?'':'%',expiry?expiry+(reset>data.until?' 重置':' 已过重置时间'):'暂无重置时间',quotaSeries,'额度明细',colors.drop],
+   ['score','今日工作强度','M12 21C10 19 2 14 2 8a5.4 5.4 0 0 1 10-3 5.4 5.4 0 0 1 10 3c0 6-8 11-10 13Z',n(today.pulse?.score),today.pulse?'分':'',today.pulse?.badge||'暂无强度记录',days.map(d=>d.pulse?.score),'工作强度与节奏',colors.score],
+   ['budget','日均参考预算','M4 4h2V2h2v2h8V2h2v2h2q2 0 2 2v14q0 2-2 2H4q-2 0-2-2V6q0-2 2-2m0 5v11h16V9zm3 3h4v4H7z',n(budget),budget==null?'':'%',budget==null?'暂无可比读数':'距重置 '+countdown,[],'预算算法','#008b85'],
+   ['sessions','今日会话','M4 3h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H9l-6 4v-3.3a2 2 0 0 1-1-1.7V5a2 2 0 0 1 2-2Z',n(today.sessions),'个',n(today.count)+' 次本机请求',days.map(d=>d.sessions),'今天的会话',colors.volume]
  ];
- $('numbers').innerHTML=cards.map(([key,label,icon,value,unit,caption,series,action])=>{
+ $('numbers').innerHTML=cards.map(([key,label,icon,value,unit,caption,series,action,accent])=>{
    let spark='';
    if(series.length>1&&series.every(v=>v!=null)){
      const lo=Math.min(...series),span=Math.max(...series)-lo||1;
@@ -86,10 +152,13 @@ function meter(){
      const path=xy.map(([x,y],i)=>i?'L'+x+' '+y:'M'+x+' '+y).join('');
      spark=`<svg class="spark" viewBox="0 0 112 54" aria-hidden="true"><defs><linearGradient id="mini${key}" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".18"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs><path d="${path}V54H3Z" fill="url(#mini${key})"/><path d="${path}" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="109" cy="${xy.at(-1)[1]}" r="3" fill="currentColor"/></svg>`;
    }
-   return `<button class="paper stat" id="${key==='drop'?'meter':'stat-'+key}" style="--accent:${colors[key]}" title="查看${action}"><span class="statLabel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${icon}"/></svg>${label}<i aria-hidden="true"></i></span><span class="statBody"><strong>${value}<small>${unit}</small></strong>${spark}</span><span class="caption">${safe(caption)}</span></button>`;
+   return `<button class="paper stat" id="${key==='drop'?'meter':'stat-'+key}" style="--accent:${accent}" title="查看${action}"><span class="statLabel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${icon}"/></svg>${label}<i aria-hidden="true"></i></span><span class="statBody"><strong>${value}<small>${unit}</small></strong>${spark}</span><span class="caption">${safe(caption)}</span></button>`;
  }).join('');
- $('meter').onclick=()=>location.hash='quota';
- for(const key of ['score','volume'])$('stat-'+key).onclick=()=>{metric=key;draw();$('chart').scrollIntoView({block:'nearest'})};
+ $('meter').onclick=()=>{segmentStart=null;detailDay=selected;quota();location.hash='quota'};
+ $('stat-score').onclick=showWork;
+ $('stat-sessions').onclick=()=>{initPeriod('today');location.hash='inspect'};
+ $('stat-budget').onclick=()=>modal('日均参考预算',`<p>${budget==null?'没有同时记录周额度和有效重置时间，暂时无法计算。':'剩余周额度 '+n(remaining)+'%，距重置 '+countdown+'。按剩余时间均分，每 24 小时可安排约 '+n(budget)+'% 的整周额度。'}</p><p>用剩余百分比除以距离重置的天数，不足一天按一天算。这是使用建议，实际重置时间和余量以 Codex 为准。</p>`);
+
 }
 function draw(){
  const box=$('chart');if(!data||box.clientWidth<100)return;
@@ -97,21 +166,22 @@ function draw(){
  if(!data.latest&&metric==='drop')metric='volume';
  $('drop').disabled=!data.latest;
  for(const key of Object.keys(colors))$(key).setAttribute('aria-pressed',metric===key);
- const quota=metric==='drop',score=metric==='score',tint=colors[metric];
- const values=days.map(d=>quota?d.drop:score?d.pulse?.score:d.total);
+ const quota=metric==='drop',score=metric==='score',cache=metric==='cache',tint=colors[metric];
+ const values=days.map(d=>quota?d.drop:score?d.pulse?.score:cache?(d.hit==null?null:d.hit*100):d.total);
  const peak=Math.max(1,...values.map(v=>v||0));
- const unit=quota?'个百分点':score?'分':peak>=1e8?'亿 Token':peak>=1e4?'万 Token':'Token';
+ const unit=quota?'个百分点':score?'分':cache?'%':peak>=1e8?'亿 Token':peak>=1e4?'万 Token':'Token';
  const scale=metric!=='volume'?1:peak>=1e8?1e8:peak>=1e4?1e4:1;
- const step=score?Math.max(...days.map(d=>d.pulse?.max||100))/4:Math.max(1,Math.ceil(peak/scale/(quota?15:3)))*(quota?5:1);
- const ticks=score?4:3;
+ const floor=cache?Math.max(0,Math.floor(Math.min(100,...values.filter(v=>v!=null)))-1):0;
+ const step=cache?(100-floor)/4:score?Math.max(...days.map(d=>d.pulse?.max||100))/4:Math.max(1,Math.ceil(peak/scale/(quota?15:3)))*(quota?5:1);
+ const ticks=score||cache?4:3;
  const d=days[selected],v=values[selected],date=selected===6?'今天':cnDate(d.date+'T00:00:00');
- const sub=quota?d.readings:score?d.pulse?.badge||'暂无记录':n(d.count)+' 次请求';
+ const sub=quota?d.readings:score?d.pulse?.badge||'暂无记录':cache?'七天命中率 '+percent(data.total.hit):'七天共 '+compact(data.total.total)+' Token';
  $('selectedReading').innerHTML=`<b>${v==null?'—':n(v/scale)}</b><span>${unit}</span><small>${date} · ${safe(sub)}</small>`;
- const h=164,top=14,bottom=151,gap=(w-28)/7,x=i=>(i+.5)*gap,y=v=>bottom-v/scale/(ticks*step)*(bottom-top);
+ const h=164,top=14,bottom=151,gap=(w-(cache?42:28))/7,x=i=>(i+.5)*gap,y=v=>bottom-(v/scale-floor)/(ticks*step)*(bottom-top);
  let svg=`<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="${$(metric).textContent}，单位${unit}"><defs><linearGradient id="fade" x2="0" y2="1"><stop stop-color="${tint}" stop-opacity=".15"/><stop offset="1" stop-color="${tint}" stop-opacity=".005"/></linearGradient></defs>`;
  for(let j=0;j<=ticks;j++){
-   const yy=y(j*step*scale);
-   svg+=`<path d="M0 ${yy}H${w-28}" stroke="#e5e5ea" stroke-dasharray="${j?'3 3':'0'}"/><text x="${w-2}" y="${yy+4}" text-anchor="end">${n(j*step)}</text>`;
+   const yy=y((floor+j*step)*scale);
+   svg+=`<path d="M0 ${yy}H${w-(cache?42:28)}" stroke="#e5e5ea" stroke-dasharray="${j?'3 3':'0'}"/><text x="${w-2}" y="${yy+4}" text-anchor="end">${n(floor+j*step)}</text>`;
  }
  if(v!=null)svg+=`<path d="M${x(selected)} ${top}V${bottom}" stroke="#c7c7cc" stroke-width="1"/>`;
  let path='',dots='',start=0;
@@ -128,7 +198,7 @@ function draw(){
    }
    dots+=`<circle cx="${x(i)}" cy="${y(v)}" r="${i===selected?5.8:3.8}" fill="white" stroke="${tint}" stroke-width="${i===selected?3.2:2.2}"/>`;
  });
- box.innerHTML=svg+dots+'</svg><div class="days">'+days.map((d,i)=>`<button data-date="${i}" style="--accent:${tint}" aria-label="${d.date}，${values[i]==null?'无可比记录':n(values[i]/scale)+unit}" aria-pressed="${i===selected}"><span>${values[i]==null?'无可比记录':n(values[i]/scale)+' '+unit}</span><b>${i===6?'今天':small?md(d.date).slice(3)+'日':md(d.date)}</b></button>`).join('')+'</div>';
+ box.innerHTML=svg+dots+'</svg><div class="days" style="right:'+(cache?42:28)+'px">'+days.map((d,i)=>`<button data-date="${i}" style="--accent:${tint}" aria-label="${d.date}，${values[i]==null?'无可比记录':n(values[i]/scale)+unit}" aria-pressed="${i===selected}"><span>${values[i]==null?'无可比记录':n(values[i]/scale)+' '+unit}</span><b>${i===6?'今天':small?md(d.date).slice(3)+'日':md(d.date)}</b></button>`).join('')+'</div>';
 }
 for(const key of Object.keys(colors))$(key).onclick=()=>{metric=key;draw()};
 
@@ -139,9 +209,10 @@ function heat(){
  const palette=isActivity?['#f2f2f7','#ffdae3','#ffb2c5','#ff809e','#ff416f','#db154e']:['#f2f2f7','#e8dafa','#d0b3fb','#b589f7','#9658f5','#7734cc'];
  $('events').setAttribute('aria-pressed',isActivity);
  $('tokens').setAttribute('aria-pressed',!isActivity);
+ $('heatHint').textContent=isActivity?'按条统计本机 AI 工具的消息、工具调用等':'统计 Codex 输入和输出的总量，含缓存输入';
  const rows=series.map((values,i)=>{
   const total=values.reduce((s,v)=>s+v,0);
-  return `<button class="heatRow ${selected===i?'active':''}" data-date="${i}" aria-pressed="${i===selected}" aria-label="${data.days[i].date}，${compact(total)} ${isActivity?'次活动':'Token'}"><span>${i===6?'今天':md(data.days[i].date)}</span>${values.map((v,j)=>{
+  return `<button class="heatRow ${selected===i?'active':''}" data-date="${i}" aria-pressed="${i===selected}" aria-label="${data.days[i].date}，${compact(total)} ${isActivity?'条活动记录':'Token'}"><span>${i===6?'今天':md(data.days[i].date)}</span>${values.map((v,j)=>{
    const future=i===6&&j>new Date(data.until).getHours();
    const level=v?Math.max(1,Math.ceil(5*Math.sqrt(v/peak))):0;
    return `<i aria-hidden="true" data-hour="${j}" class="${future?'future':''}" style="${future?'':'background:'+palette[level]}"></i>`;
@@ -149,15 +220,22 @@ function heat(){
  });
  $('heat').innerHTML=`<div class="heatRow axis"><span></span>${labels.map(v=>'<span>'+v+'</span>').join('')}<span>合计</span></div>`+rows.join('');
  const cells=series[selected],big=Math.max(...cells),at=cells.indexOf(big);
- const defaultText=big?`${md(data.days[selected].date)} 最活跃时段为 ${pad(at)}:00–${pad(at+1)}:00，${isActivity?n(big)+' 次 AI 活动':compact(big)+' Token'}。`:'这一天没有可用的活动记录。';
+ const defaultText=big?`${md(data.days[selected].date)} 峰值 ${pad(at)}:00–${pad(at+1)}:00 · ${isActivity?n(big)+' 条记录':compact(big)+' Token'}`:isActivity?'当天暂无 AI 活动记录':'当天暂无 Codex Token 记录';
  $('heatText').textContent=defaultText;
  $('heat').onpointerover=e=>{
    const h=e.target.dataset.hour;
    if(h==null)return;
    const i=+e.target.parentElement.dataset.date;
-   $('heatText').textContent=`${md(data.days[i].date)}　${pad(h)}:00–${pad(+h+1)}:00　${e.target.classList.contains('future')?'尚未到达':n(series[i][h])+(isActivity?' 次活动':' Token')}`;
+   $('heatText').textContent=`${md(data.days[i].date)}　${pad(h)}:00–${pad(+h+1)}:00　${e.target.classList.contains('future')?'尚未到达':n(series[i][h])+(isActivity?' 条记录':' Token')}`;
  };
  $('heat').onpointerleave=()=>$('heatText').textContent=defaultText;
+}
+function bySession(calls){
+ const groups=new Map();
+ for(const r of calls){if(!groups.has(r[1]))groups.set(r[1],[]);groups.get(r[1]).push(r)}
+ const subs=new Set(data.subIds);
+ return [...groups].map(([id,rs])=>({id,sub:subs.has(id),label:data.titles?.[id]||'未命名会话 · '+stamp(rs[0][0]),
+   when:(day(calls[0][0])===day(calls.at(-1)[0])?time:stamp)(rs[0][0])+'–'+(day(rs[0][0])===day(rs.at(-1)[0])?time:stamp)(rs.at(-1)[0]),model:[...new Set(rs.map(row=>row[5]))].join(' / '),...summarize(rs)})).sort((x,y)=>y.fresh-x.fresh);
 }
 function dayView(){
  const d=data.days[selected],p=d.pulse,title=selected===6?'今天':md(d.date);
@@ -165,11 +243,21 @@ function dayView(){
   (p?`<div class="scoreTitle"><strong>${n(p.score)}</strong><small>/ ${n(p.max)}</small><span>${safe(p.badge)}</span></div>
   ${p.dims.map(v=>`<div class="dim" title="${n(v.score)} / ${n(v.weight)} 分"><span>${safe(v.label)}</span><div class="track"><i style="width:${100*Math.min(1,v.value/v.ref)}%"></i></div><span><b>${n(v.value)}</b> / ${n(v.ref)}${safe(v.unit)}</span></div>`).join('')}`:'<p>工作强度暂不可用。请确认 Python 3 可用，重新扫描。</p>');
  $('rules').onclick=explain;
- const tools=p?.tools.map(t=>safe(source[t.id]||t.id)+' '+compact(t.tokens)).join('，');
- $('dayInfo').innerHTML=`<div class="row between"><h2>${title}的用量拆分</h2><button id="detail" class="link">查看当天请求 ›</button></div>
- <div class="headline">${[['周额度剩余',d.readings],['Codex 请求',n(d.count)],['未缓存输入',compact(d.fresh)],['缓存输入',compact(d.cached)],['输出',compact(d.output)],['缓存命中率',percent(d.hit)]].map(([k,v])=>`<div><small>${k}</small><strong>${v}</strong></div>`).join('')}</div>
- <p>${p?`工作强度包含 ${p.main} 个主会话、${p.sub} 个子代理，完成 ${p.done} 轮任务。${tools?'原看板机器用量为 '+tools+' Token。':''}`:''}</p>`;
- $('detail').onclick=()=>{const a=new Date(d.date+'T00:00:00'),end=new Date(a);end.setHours(23,59,59,999);definePeriod(+a,Math.min(+end,data.until));location.hash='inspect'};
+ $('scoreSummary').textContent=title+' '+n(p?.score)+(p?' 分':'');
+ const top=bySession(d.calls).slice(0,3);
+ $('topSessions').innerHTML=`<div class="row between"><h2>${title}的会话</h2><button class="link" id="detail">查看明细 ›</button></div>
+ <p class="small">${top.length?'按未缓存输入排序 · 单位为 Token':'没有本机会话记录'}</p>
+ ${top.map((s,i)=>`<button class="topRow" data-top="${i}"><span><b>${safe(s.label)}</b><strong>${compact(s.fresh)}</strong></span>
+ <small>${s.sub?'子代理 · ':''}${s.when} · ${n(s.count)} 次请求</small>
+ <div class="freshBar"><i style="width:${100*s.fresh/Math.max(1,top[0].fresh)}%"></i></div></button>`).join('')}`;
+ $('topSessions').onclick=e=>{
+   const button=e.target.closest('button');if(!button)return;
+   focusSession=top[button.dataset.top]?.id;
+   definePeriod(...datesOfDay(selected),selected===6?'today':selected===5?'yesterday':'custom');
+   location.hash='inspect';
+ };
+ $('dayInfo').innerHTML=`<div class="headline">${[['周额度剩余',d.readings],['Codex 请求',n(d.count)],['未缓存输入',compact(d.fresh)],['缓存输入',compact(d.cached)],['输出',compact(d.output)],['缓存命中率',percent(d.hit)]].map(([k,v])=>`<div><small>${k}</small><strong>${v}</strong></div>`).join('')}</div>
+ <p>${p?`工作强度包含 ${p.main} 个主会话、${p.sub} 个子代理，完成 ${p.done} 轮任务。`:''}</p>`;
  draw();heat();
 }
 $('week').addEventListener('click',e=>{
@@ -182,13 +270,14 @@ $('events').onclick=()=>{heatMode='events';heat()};
 $('tokens').onclick=()=>{heatMode='tokens';heat()};
 new ResizeObserver(draw).observe($('chart'));
 function explain(){
- modal('统计说明',`<h3>额度和用量</h3><p>首页三条小图从左到右显示最近一段周额度剩余、七天强度和七天 Token。趋势图的降幅以百分点计，使用同一天、同一段周额度的首尾快照，横线表示无法计算。按本机时间最近七个自然日，包含未结束的今天。按周额度的剩余读数展示。重置时间变化超过 3 秒、套餐标记改变或已用读数回退超过 1 个百分点即分段。段内按首尾净变化计算，微小回跳不累计。窗口间有空白时不补值。</p>
- <h3>Codex Token</h3><p>优先按响应记录去重，兼容旧版累计事件。输入已包含缓存，输出已包含推理。命中率为缓存输入占全部输入的比例。不能用 Token 数换算订阅余量。还可能有其他设备、云端用量或同步延迟。</p>
+ modal('统计说明',`<h3>额度和用量</h3><p>首页显示剩余周额度、日均参考预算和今天有请求的本机会话数（含子代理）。参考预算用余量除以距重置的天数，不足一天按一天计算。趋势图的降幅以百分点计，使用同一天、同一段周额度的首尾快照，横线表示无法计算。按本机时间最近七个自然日，包含未结束的今天。按周额度的剩余读数展示。重置时间变化超过 3 秒、套餐标记改变或已用读数回退超过 1 个百分点即分段。段内按首尾净变化计算，微小回跳不累计。窗口间有空白时不补值。</p>
+ <h3>Codex Token</h3><p>优先按响应记录去重，兼容旧版累计事件。输入已包含缓存，输出已包含推理。命中率按缓存输入 Token 总和除以全部输入 Token 总和计算。每次未缓存输入为未缓存输入总量除以请求次数。子代理占比只按未缓存输入计算。不能用 Token 数换算订阅余量。还可能有其他设备、云端用量或同步延迟。</p>
  <h3>今日有多忙</h3><p>沿用 AI Daily Pulse 的六维计分和本机权重，覆盖 Codex、Antigravity、Claude Code 的本机记录。各项按满格比例乘权重，封顶后相加取整。并行统计日活跃会话，交付统计完成轮次和新建文件，交互为模型与工具调用之和。分数不等于工时。</p>
- <h3>两组数字为什么不同</h3><p>工作强度中的机器量沿用原版按工具采集的 Token。上方 Codex 用量按新版响应记录计算。两者的来源和去重口径不同。工作节奏中的 AI 活动是原版逐小时事件数，非人工操作次数。</p>
- <h3>本机隐私</h3><p>此页只显示统计、时间和匿名序号，不显示提示词、项目名和路径。真实周报仍含个人使用习惯，请勿公开。${data?`读取 ${data.files} 份文件，失败 ${data.failed} 份，跳过 ${data.invalid} 条异常记录和 ${n(data.legacy)} 条新旧并存的旧版用量。`:''}</p>`);
+ <h3>工作节奏</h3><p>AI 活动按小时统计本机 Codex、Claude Code 和 Antigravity 的事件条数。一次提问可能产生多条消息、搜索和工具调用记录。Codex Token 只统计 Codex 的输入和输出。两张图分别按各自七天内的小时峰值着色。</p>
+ <h3>两组数字为什么不同</h3><p>工作强度中的机器量沿用原版按工具采集的 Token。上方 Codex 用量按新版响应记录计算。两者的来源和去重口径不同。</p>
+ <h3>本机隐私</h3><p>时段核查显示本机 Codex 索引中的会话标题。子代理可沿用父会话标题。导出的周报和脱敏报告均不含标题。截图可能包含项目信息，请谨慎分享。${data?`读取 ${data.files} 份文件，失败 ${data.failed} 份，跳过 ${data.invalid} 条异常记录和 ${n(data.legacy)} 条新旧并存的旧版用量。`:''}</p>`);
 }
-$('help').onclick=$('about').onclick=explain;
+$('help').onclick=explain;
 
 
 // Draw at actual observation times. A break records missing data, not a zero balance.
@@ -241,7 +330,7 @@ function quota(){
  if(index<0)index=windows.length-1;
  const w=windows[index],last=index===windows.length-1;
  const reading=last?latest:w&&[w.end,w.last,w.reset,10080,w.plan];
- const balance=reading?Math.max(0,100-reading[1]):null;
+ const balance=reading&&(!last||!reading[2]||reading[2]*1000>data.until)?Math.max(0,100-reading[1]):null;
  const reset=reading?.[2]*1000;
  const chosen=days[detailDay],label=detailDay===6?'今天':cnDate(chosen.date+'T00:00:00');
  const opts={drop:['额度','个百分点','#087cff'],total:['Token','Token','#9354eb'],count:['请求','次','#008c99'],score:['强度','分','#ff2d55']};
@@ -276,7 +365,7 @@ function quota(){
  <div class="splitValue" title="${n(chosen.total)} Token">${compact(chosen.total)}</div>
  <div class="parts" aria-label="当日 Token 分布">${parts.map(([,v,color])=>`<i style="background:${color};flex:${v}"></i>`).join('')}</div>
  ${parts.map(([name,v,color])=>`<div class="part"><i style="background:${color}"></i>${name}<b title="${n(v)}">${compact(v)}</b></div>`).join('')}
- <div class="hit">输入缓存命中率 <b>${percent(chosen.hit)}</b></div></section></div>
+ <div class="hit">缓存命中 <b>${percent(chosen.hit)}</b>　每次未缓存 <b>${n(chosen.average)}</b></div></section></div>
  <section class="paper hours"><div class="row between"><h2>${label}的用量分布</h2><div class="toggle"><button data-hours="total" aria-pressed="${hourly==='total'}">Token</button><button data-hours="count" aria-pressed="${hourly==='count'}">请求</button></div></div>
  <p>${big?`${pad(at)}:00–${pad(at+1)}:00 最集中，共 ${compact(big)}${hourLabel}`:'本机没有这一天的请求记录。'}</p>
  <div class="hourBars">${series.map((v,h)=>{
@@ -311,7 +400,7 @@ $('quota').onclick=e=>{
  quota();
  $('quota').querySelector('[data-'+key+'="'+t[key]+'"]')?.focus({preventScroll:true});
 };
-let fromTime,toTime,preset='1',editing=0;
+let fromTime,toTime,preset='1',editing=0,focusSession;
 const customButton=$('presets').querySelector('[data-period="custom"]');
 const datesOfDay=i=>[+new Date(data.days[i].date+'T00:00:00'),i===6?data.until:+new Date(data.days[i+1].date+'T00:00:00')-1];
 function definePeriod(a,b,key='custom'){
@@ -406,9 +495,8 @@ function inspect(){
  const measured=c.delta==null?(c.split?'中途切换了额度记录，不能跨段相减。':!c.n?'所选时段没有可比较的周额度快照。':'有效快照不足或读数有回退，无法确认降幅。'):
    `有记录的时段内，周额度下降 ${n(c.delta)} 个百分点。${c.first.t!==a||c.last.t!==b?'只覆盖有效快照之间的时间。':''}`;
  const readings=[['起点或此前',c.before],['时段内最早',c.first],['时段内最晚',c.last],['终点或此后',c.after]];
- const groups=new Map();
- for(const r of c.rows){if(!groups.has(r[1]))groups.set(r[1],[]);groups.get(r[1]).push(r)}
- const sorted=[...groups].map(([id,rs])=>({id,model:[...new Set(rs.map(row=>row[5]))].join(' / '),...summarize(rs)})).sort((x,y)=>y.fresh-x.fresh);
+ const sorted=bySession(c.rows);
+ const subFresh=sorted.reduce((sum,s)=>sum+(s.sub?s.fresh:0),0);
  const same=2*a-b>=data.start;
  const title=c.delta==null?(c.split?'这段时间跨了不同的额度记录':'快照不足，无法确认额度变化'):c.delta===0?'首尾快照的剩余额度相同':`周额度从 ${rest(c.first)} 降到 ${rest(c.last)}`;
  const activity=c.stats.count?`本机有 ${n(c.stats.sessions)} 个会话发出 ${n(c.stats.count)} 次请求`:'这段时间本机没有记录到请求';
@@ -422,32 +510,34 @@ function inspect(){
  const hotStart=a+tick*bins.indexOf(peak),hotEnd=hotStart+tick;
  const hhmmss=t=>time(t)+':'+pad(new Date(t).getSeconds());
  const busiest=peak>=3&&tick>=60000?'其中 '+n(peak)+' 次集中在 '+(day(a)===day(b)?hhmmss(hotStart):stamp(hotStart))+'–'+(day(a)===day(b)?hhmmss(hotEnd):time(hotEnd))+'。':'';
- const rows=[[c.stats,'所选时段',a,b],...(same?[[prev,'上一时段',2*a-b,a]]:[])];
  const metrics=[['请求','count'],['未缓存输入','fresh'],['输出','output'],['命中率','hit']];
  const pointNote=c.n?`${n(c.n)} 条周额度快照`:'无周额度快照';
  $('checkResult').innerHTML=`<section class="paper verdict">
- <div class="row between"><h2 class="statLabel" style="--accent:var(--blue)">${bolt}核查结论</h2><button class="link" id="preview">脱敏报告 ›</button></div>
- <h3 aria-live="polite">${title}</h3><p>${finding}${activity}。${busiest}</p>
+ <div class="row between"><h2 class="statLabel" style="--accent:var(--blue)">${bolt}时段用量</h2><button class="link" id="preview">脱敏报告 ›</button></div>
+ <h1 aria-live="polite">${title}</h1><p>${finding}${activity}。${busiest}</p>
  ${hand.some(x=>x!=='—')?`<p>手记余量为 ${hand.join(' → ')}，未参与计算。</p>`:''}
  </section>
+ <section class="paper rank" id="sessions">
+ <div class="row between"><h2>会话用量</h2>${sorted.length>3?`<button class="link" aria-expanded="false" id="sessionToggle" aria-controls="sessionList">展开全部 ${n(sorted.length)} 个</button>`:''}</div>
+ <p class="small">${sorted.length?'按未缓存输入排序 · 单位为 Token'+(c.stats.fresh&&data.subIds?' · 子代理占 '+percent(subFresh/c.stats.fresh):''):'没有本机会话记录。'}</p>
+ <div id="sessionList">${sorted.map((s,i)=>`<details class="sessionRow" ${i>2?'hidden':''} ${s.id===focusSession?'open':''}>
+ <summary class="rankRow"><div class="sessionName"><b>${safe(s.label)}</b><small>${s.sub?'子代理 · ':''}${s.when} · ${safe(s.model)}</small></div>
+ <div class="freshBar"><i style="width:${100*s.fresh/Math.max(1,sorted[0].fresh)}%"></i></div>
+ <div class="rankValue"><b>${compact(s.fresh)}</b><small>${n(s.count)} 次请求</small></div></summary>
+ <div class="sessionValues">${[['未缓存输入',n(s.fresh)],['缓存输入',n(s.cached)],['输出',n(s.output)],['缓存命中率',percent(s.hit)],['每次未缓存',n(s.average)],['总 Token',n(s.total)]].map(([k,v])=>`<div>${k}<b>${v}</b></div>`).join('')}</div></details>`).join('')}</div>
+ <p class="small">${caveat}</p></section>
+ <details class="paper fold" id="proof"><summary>额度快照与时段对比</summary>
  <div class="qDaily">
- <section class="paper timeline"><div class="row between"><h2>额度与请求</h2><span class="caption">${pointNote}</span></div>
+ <section class="timeline"><div class="row between"><h2>额度与请求</h2><span class="caption">${pointNote}</span></div>
  ${points.length?balancePlot(points,a,b):''}
  <div class="requestBars" aria-label="本机请求分布">${bins.map((v,i)=>`<i style="height:${100*v/peak}%" title="${stamp(a+tick*i)} – ${time(a+tick*(i+1))} · ${v} 次请求"></i>`).join('')}</div>
  <div class="row between key"><span>剩余周额度</span><span>本机请求</span></div>
  </section>
- <section class="paper contrast"><h2>与上一时段对比</h2><div class="row key"><span>所选时段</span><span>前一等长时段</span></div>
+ <section class="contrast"><h2>与上一时段对比</h2><div class="row key"><span>所选时段</span><span>前一等长时段</span></div>
  ${same?metrics.map(([label,k])=>{
    const x=c.stats[k],y=prev[k],max=k==='hit'?1:Math.max(1,x,y);
    return `<div class="compareRow"><span>${label}</span>${[x,y].map(v=>`<div><i style="width:${v/max*100}%"></i></div><b>${k==='hit'?percent(v):compact(v)}</b>`).join('')}</div>`
  }).join(''):'<p>前一等长时段超出了本次扫描范围。</p>'}</section></div>
- <section class="paper rank"><div class="row between"><h2>会话用量</h2><span class="caption">按未缓存输入排序</span></div>
- ${sorted.length?sorted.slice(0,5).map(s=>`<div class="rankRow"><strong>#${s.id}</strong><span>${safe(s.model)}</span><div><i style="width:${100*s.fresh/Math.max(1,sorted[0].fresh)}%"></i></div><b>${compact(s.fresh)}</b><span>${n(s.count)} 次请求</span></div>`).join(''):'<p>没有本机会话记录。</p>'}<p class="small">${caveat}</p></section>
- <section class="paper proof" id="proof">
- <div class="row between"><h2>核查依据</h2>
- <div class="toggle" id="proofSwitch" aria-label="核查依据分类">
- <button aria-pressed="true" aria-controls="observations">额度快照</button><button aria-pressed="false" aria-controls="comparison">时段对照</button><button aria-pressed="false" aria-controls="sessions">全部会话</button>
- </div></div>
  <div id="observations">
  <div class="observed">${readings.map(([,s],i)=>{
    if((i===0&&s&&s===c.first)||(i===3&&s&&s===c.last)||(i===2&&c.n===1))return '';
@@ -457,22 +547,18 @@ function inspect(){
  }).join('')}</div>
  <p class="evidenceTip">${c.delta==null?measured:'只按所选时段内的首尾快照计算，时段外的读数仅供参考。'}</p>
  </div>
- <div id="comparison" hidden>
- <div class="dataLine dataHead"><span>统计项</span>${rows.map(([,label,x,y])=>`<span>${label}<small>${stamp(x)}<br>至 ${stamp(y)}</small></span>`).join('')}</div>
- ${[['请求次数',s=>n(s.count)],['未缓存输入',s=>n(s.fresh)],['每次未缓存',s=>s.count?n(Math.round(s.fresh/s.count)):'—'],['缓存命中率',s=>percent(s.hit)],['输出',s=>n(s.output)]].map(([label,value])=>`<div class="dataLine"><span>${label}</span>${rows.map(([s])=>`<b>${value(s)}</b>`).join('')}</div>`).join('')}
- <p class="evidenceTip">${same?'两段时长相同，按本机请求的记录时间统计。':'上一时段超出本次扫描范围，只显示所选时段。'}不含起点，包含终点。</p>
- </div>
- <div id="sessions" hidden>
- <p class="evidenceTip">${sorted.length?'共 '+n(sorted.length)+' 个会话。按未缓存输入排序，点开查看明细。':'这段时间没有本机会话记录。'}</p>
- ${sorted.map(s=>`<details class="sessionRow"><summary><b>#${s.id}</b><span>${safe(s.model)}</span><strong>${n(s.count)} 次请求</strong></summary>
- <div class="sessionValues">${[['未缓存输入',s.fresh],['缓存输入',s.cached],['输出',s.output]].map(([k,v])=>`<div>${k}<b>${n(v)}</b></div>`).join('')}</div></details>`).join('')}
- </div></section>`;
- $('proofSwitch').onclick=e=>{
-   const active=e.target.closest('button');if(!active)return;
-   for(const btn of $('proofSwitch').children){
-     btn.setAttribute('aria-pressed',btn===active);
-     $(btn.getAttribute('aria-controls')).hidden=btn!==active;
-   }
+ </details>`;
+ if(focusSession!=null){
+   focusSession=undefined;
+   requestAnimationFrame(()=>$('sessionList').querySelector('[open]')?.scrollIntoView({block:'nearest'}));
+ }
+ const sessionRows=[...$('sessionList').children];
+ const more=$('sessionToggle');
+ if(more)more.onclick=()=>{
+   const expand=more.getAttribute('aria-expanded')!=='true';
+   more.setAttribute('aria-expanded',expand);
+   more.textContent=expand?'收起列表':'展开全部 '+n(sorted.length)+' 个';
+   for(const row of sessionRows.slice(3)){row.hidden=!expand;if(!expand)row.open=false}
  };
  bindPlot($('checkResult'),points,a,b);
  $('preview').onclick=()=>{
@@ -513,9 +599,9 @@ $('download').onclick=()=>{
  ].join('\n'));
 };
 function render(raw){
+ const initial=!data;
  data=Object.assign(organize(raw),raw);
  const {total,windows}=data;
- $('dates').textContent=new Date(data.start).getFullYear()+'年'+cnDate(data.start)+' – '+cnDate(data.until);
  $('status').textContent=(window.KEDU?'离线快照 ':'本机更新 ')+time(data.until);
  $('load').hidden=true;$('download').disabled=false;
  $('stopApp').hidden=!raw.installed||!!window.KEDU;
@@ -525,14 +611,15 @@ function render(raw){
  if(data.failed||data.invalid)warnings.push(`有 ${data.failed} 份文件未读、${data.invalid} 条记录无效，统计可能不全。`);
  if(data.pulseError)warnings.push('工作强度暂不可用。可安装 Python 3.9 或更新版本后重新扫描，Codex 统计可独立查看。');
  $('warning').hidden=!warnings.length;$('warning').textContent=warnings.join(' ');
- meter();navigate();dayView();quota();
+ renderDetector();meter();navigate();dayView();quota();
+ if(initial&&location.hash==='#work')showWork();
 }
 async function refresh(force=false){
  if(busy)return;
  busy=true;$('refresh').disabled=true;
  $('status').textContent='本机扫描中…';
  try{
-   const r=await fetch('/api/week',{method:force?'POST':'GET',headers:{'X-Kedu':'local'}});
+   const r=await fetch('/api/week',{method:force?'POST':'GET',headers:{'X-Kedu':'local','X-Kedu-Titles':'1'}});
    if(!r.ok)throw Error();
    render(await r.json());
  }catch(e){
@@ -546,5 +633,5 @@ if(window.KEDU){$('refresh').hidden=true;render(window.KEDU)}
 else{
  $('refresh').onclick=()=>refresh(true);
  refresh();
- timer=setInterval(()=>{if(!document.hidden&&!$('modal').open&&(tab()!=='inspect'||(preset!=='custom'&&$('checkForm').hidden&&$('observations')?.hidden===false)))refresh()},180000);
+ timer=setInterval(()=>{if(!document.hidden&&!$('modal').open&&(tab()!=='inspect'||(preset!=='custom'&&$('checkForm').hidden&&!$('checkResult').querySelector('details[open],#sessionToggle[aria-expanded=true]'))))refresh()},180000);
 }
