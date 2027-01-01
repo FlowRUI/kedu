@@ -12,9 +12,15 @@ const base='http://'+host;
 const media={'/':'text/html','/week.js':'application/javascript','/view.js':'application/javascript','/style.css':'text/css'};
 let current, pending, titles;
 const pulseByDay=new Map();
+const shutdown=new AbortController();
+function stop(){
+  shutdown.abort();
+  app.close();
+  app.closeAllConnections();
+}
 async function collect(){
   const end=Date.now(),today=day(end);
-  const pulse=run(process.env.PYTHON3||(process.platform==='win32'?'python':'python3'),['-X','utf8','-B',path.join(__dirname,'pulse.py'),today,pulseByDay.has(today)?'1':'7'],{timeout:150000,windowsHide:true})
+  const pulse=run(process.env.PYTHON3||(process.platform==='win32'?'python':'python3'),['-X','utf8','-B',path.join(__dirname,'pulse.py'),today,pulseByDay.has(today)?'1':'7'],{timeout:150000,windowsHide:true,signal:shutdown.signal})
     .then(({stdout})=>stdout.trim().split('\n').map(x=>JSON.parse(x)))
     .catch(()=>[]);
   const raw=await scan(end);
@@ -50,8 +56,8 @@ const app=http.createServer(async(req,res)=>{
     if(!installed||req.headers['x-kedu']!=='local')return fail(403);
     res.setHeader('Connection','close');
     res.setHeader('Content-Type','application/json');
+    res.once('close',stop);
     res.end('{"ok":true}');
-    app.close();
     return;
   }
   if((url==='/api/week'||url==='/api/menu') && (req.method==='POST'||req.method==='GET')){
@@ -67,6 +73,7 @@ const app=http.createServer(async(req,res)=>{
     return;
   }
   if(req.method!=='GET'||!Object.hasOwn(media,url))return fail(404);
+  if(menuBar&&process.platform==='win32'&&url==='/')res.setHeader('X-Kedu-Tray','1');
   res.setHeader('Content-Type',media[url]+'; charset=utf-8');
   res.end(fs.readFileSync(path.join(__dirname,url==='/'?'index.html':url.slice(1))));
 });
@@ -88,7 +95,7 @@ app.on('error',async err=>{
   if(menuBar)process.stdin.destroy();
 });
 if(menuBar){
-  process.stdin.resume().once('end',()=>app.close());
+  process.stdin.resume().once('end',stop);
   app.on('close',()=>process.stdin.destroy());
 }
 app.listen(port,'127.0.0.1',openPage);

@@ -87,10 +87,12 @@ sealed class Tray
             panel = (Window)XamlReader.Load(stream);
         panel.SizeChanged += (s,e) => Position();
         panel.Deactivated += (s,e) => {
-            if (!menu.IsOpen) { hiddenAt = DateTime.UtcNow; panel.Hide(); }
+            if (!quitting && !menu.IsOpen) { hiddenAt = DateTime.UtcNow; panel.Hide(); }
         };
         panel.PreviewKeyDown += (s,e) => { if (e.Key == Key.Escape) panel.Hide(); };
-        panel.Closing += (s,e) => { if (!quitting) { e.Cancel = true; panel.Hide(); } };
+        panel.Closing += (s,e) => {
+            if (!quitting) { e.Cancel = true; panel.Dispatcher.BeginInvoke(new Action(panel.Hide)); }
+        };
         Button("RefreshButton").IsEnabled = false;
         Button("RefreshButton").Click += (s,e) => Refresh(true);
         Button("QuotaButton").Click += (s,e) => Open(Home + "#quota");
@@ -106,7 +108,7 @@ sealed class Tray
         AddItem("按时段查看", () => Open(Home + "#inspect"));
         AddItem("重新扫描", () => Refresh(true));
         menu.Items.Add(new Separator());
-        AddItem("退出刻度", () => Application.Current.Shutdown());
+        AddItem("退出刻度", () => Quit(0));
         icon.Icon = new System.Drawing.Icon(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "kedu.ico"));
         icon.Text = "刻度 · 正在读取本机记录";
         icon.MouseClick += (s,e) => {
@@ -149,12 +151,12 @@ sealed class Tray
         server.Exited += (s,e) => panel.Dispatcher.BeginInvoke(new Action(() => {
             if (quitting) return;
             if (server.ExitCode != 0) MessageBox.Show("刻度服务启动失败或已中断。请检查端口 18431 和 Node.js 版本。", "刻度");
-            Application.Current.Shutdown(server.ExitCode);
+            Quit(server.ExitCode);
         }));
         try { server.Start(); }
         catch (System.ComponentModel.Win32Exception) {
             MessageBox.Show("找不到 Node.js，请安装 Node.js 20 或更新版本后重新安装刻度。", "刻度");
-            Application.Current.Shutdown(1);
+            Quit(1);
             return;
         }
         icon.Visible = true;
@@ -165,9 +167,14 @@ sealed class Tray
         timer.Start();
     }
 
-    void Dispose()
+    void Quit(int code)
     {
         quitting = true;
+        Application.Current.Shutdown(code);
+    }
+
+    void Dispose()
+    {
         timer.Stop();
         icon.Visible = false;
         icon.Icon.Dispose();

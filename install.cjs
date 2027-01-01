@@ -28,17 +28,18 @@ const tray=win&&(has('--open')?!!owned?.tray:!has('--web'));
 const quote=s=>"'"+s.replaceAll("'","'\\''")+"'";
 const psQuote=s=>"'"+s.replaceAll("'","''")+"'";
 
-async function running(){
+async function running(expectTray=false){
   let r;
-  try {r=await fetch(url,{redirect:'manual',signal:AbortSignal.timeout(1200)});}
+  try {r=await fetch(url,{headers:{Connection:'close'},redirect:'manual',signal:AbortSignal.timeout(1200)});}
   catch(e){if(e.cause?.code==='ECONNREFUSED')return false;throw Error('本机端口 18431 未响应');}
   if(!r.ok||!(await r.text()).includes('<title>刻度 · AI 工作周报</title>'))throw Error('18431 端口已被其他应用占用');
+  if(expectTray&&r.headers.get('X-Kedu-Tray')!=='1')throw Error('请先关闭普通版刻度，再启动托盘版。');
   return true;
 }
 async function stop(){
   if(root||!owned)return;
   if(await running()){
-    const res=await fetch(url+'/api/stop',{method:'POST',headers:{'X-Kedu':'local'},redirect:'error',signal:AbortSignal.timeout(2000)});
+    const res=await fetch(url+'/api/stop',{method:'POST',headers:{'X-Kedu':'local',Connection:'close'},redirect:'error',signal:AbortSignal.timeout(2000)});
     if(!res.ok||!(await res.json()).ok)throw Error('请先关闭手动启动的刻度服务，再重试。');
     for(let i=0;i<50;i++){await delay(100);if(!await running())break;}
     if(await running())throw Error('本机服务尚未退出，请稍后再试。');
@@ -61,7 +62,7 @@ async function open(){
     child.unref();
     for(let i=0;i<120;i++){
       await delay(100);
-      if(await running()){console.log('刻度已启动，请查看任务栏右下角的波形图标。');return;}
+      if(await running(true)){console.log('刻度已启动，请查看任务栏右下角的波形图标。');return;}
       if(child.exitCode!==null)break;
     }
     throw Error('托盘启动失败，请检查 Node.js 20+ 和本机端口 18431。');
@@ -189,12 +190,13 @@ async function main(){
   if(has('--stop')){await stop();return;}
   if(has('--open')){if(!owned)throw Error('请先安装刻度。');return open();}
   if(has('--tray')&&(!win||has('--web')))throw Error('--tray 仅适用于 Windows，不能与 --web 同用。');
+  const legacyDesktop=desktop;
   if(win&&!root&&(has('--desktop')||owned?.desktop)){
     const location=spawnSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',
       "[Console]::OutputEncoding=[Text.Encoding]::UTF8; [Environment]::GetFolderPath('DesktopDirectory')"],
       {windowsHide:true,encoding:'utf8'});
     const folder=location.stdout?.trim();
-    if(folder&&path.isAbsolute(folder)&&(!owned?.desktop||!stat(desktop)))desktop=join(folder,'刻度.lnk');
+    if(folder&&path.isAbsolute(folder))desktop=join(folder,'刻度.lnk');
   }
   const files=new Map(),uninstall=has('--uninstall');
   if(!uninstall){
@@ -212,9 +214,10 @@ async function main(){
   }else if(!owned){console.log('没有检测到本安装器创建的刻度。');return;}
   if(!owned&&(stat(dir)||mac&&stat(bundle)))throw Error('目标目录已存在，未覆盖任何内容。');
   const dirs=new Set(),old=new Map();
+  const priorDesktop=win&&owned?.tray===undefined?legacyDesktop:desktop;
   for(const [key,digest] of Object.entries(owned?.files||{})){
-    const p=key==='@desktop'?desktop:key==='@menu'?menu:key.startsWith('@mac/')?join(bundle,key.slice(5)):join(dir,key);
-    if(p!==menu&&p!==desktop&&!p.startsWith(dir+path.sep)&&!p.startsWith(bundle+path.sep))throw Error('安装记录无效');
+    const p=key==='@desktop'?priorDesktop:key==='@menu'?menu:key.startsWith('@mac/')?join(bundle,key.slice(5)):join(dir,key);
+    if(p!==menu&&p!==priorDesktop&&!p.startsWith(dir+path.sep)&&!p.startsWith(bundle+path.sep))throw Error('安装记录无效');
     old.set(p,digest);
   }
   // Never replace a foreign shortcut, linked folder or modified file.
