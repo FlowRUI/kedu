@@ -14,7 +14,7 @@
 
 > 请按 https://github.com/FlowRUI/kedu 的 README 安装刻度，Mac 优先用菜单栏版，创建桌面图标并打开。
 
-装好以后，Mac 点右上角的波形。其他桌面系统双击「刻度」。服务运行时也能打开[本机看板](http://127.0.0.1:18431/#week)。
+Mac 菜单栏只留一个波形图标。鼠标悬停看周额度和工作强度，点一下展开浮窗。其他桌面系统双击「刻度」。服务运行时也能打开[本机看板](http://127.0.0.1:18431/#week)。
 
 ## 看一眼，再决定要不要点进去
 
@@ -34,7 +34,7 @@
 
 ## 安装步骤
 
-1. 从[最新发布](https://github.com/FlowRUI/kedu/releases/latest)下载 [kedu.zip](https://github.com/FlowRUI/kedu/releases/latest/download/kedu.zip) 和 [SHA256SUMS.txt](https://github.com/FlowRUI/kedu/releases/latest/download/SHA256SUMS.txt)，校验 SHA-256 后完整解压到临时目录。附件不可用时可使用仓库的 `v1.1.0` 标签。请勿覆盖已有个人目录。
+1. 从[最新发布](https://github.com/FlowRUI/kedu/releases/latest)下载 [kedu.zip](https://github.com/FlowRUI/kedu/releases/latest/download/kedu.zip) 和 [SHA256SUMS.txt](https://github.com/FlowRUI/kedu/releases/latest/download/SHA256SUMS.txt)，校验 SHA-256 后完整解压到临时目录。附件不可用时可使用仓库的 `v1.1.1` 标签。请勿覆盖已有个人目录。
 2. 使用 Node.js 20 或更新版本。macOS 找不到 `node` 时，可检查 `/Applications/ChatGPT.app/Contents/Resources/node` 或 `/Applications/Codex.app/Contents/Resources/node` 并用可用的绝对路径运行。工作强度需要 Python 3.9 或更新版本。缺少 Python 时仍可查看额度与用量。无需 npm 安装。
 3. 在含 `install.cjs` 的目录中选择一种安装方式。
 

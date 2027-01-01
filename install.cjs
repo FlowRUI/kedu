@@ -43,7 +43,9 @@ async function stop(){
 async function open(){
   if(root)throw Error('隔离测试目录不启动服务');
   if(menuBar){
-    if(spawnSync('/usr/bin/open',[bundle]).status!==0)throw Error('请从桌面打开刻度。');
+    // The old menu app may still be quitting after its server releases the port.
+    const launch=owned?.menuBar&&!has('--open')?['-n',bundle]:[bundle];
+    if(spawnSync('/usr/bin/open',launch).status!==0)throw Error('请从桌面打开刻度。');
     return;
   }
   if(!await running()){
@@ -108,7 +110,8 @@ exit 1
 <key>CFBundleDisplayName</key><string>刻度</string>
 <key>CFBundleExecutable</key><string>Kedu</string>
 <key>CFBundleIconFile</key><string>kedu.icns</string>
-<key>CFBundleVersion</key><string>${menuBar?'2':'1'}</string>
+<key>CFBundleShortVersionString</key><string>1.1.1</string>
+<key>CFBundleVersion</key><string>3</string>
 ${menuBar?'<key>KeduNode</key><string>'+process.execPath.replaceAll('&','&amp;').replaceAll('<','&lt;')+'</string>':''}
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSUIElement</key><true/>

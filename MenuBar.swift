@@ -193,7 +193,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, ObservableObject {
     @Published var snapshot: Snapshot?
     @Published var status = "启动中"
     @Published var loading = true
-    private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let popover = NSPopover()
     private let server = Process()
     private var timer: Timer?
@@ -201,10 +201,9 @@ final class MenuApp: NSObject, NSApplicationDelegate, ObservableObject {
     func applicationDidFinishLaunching(_ notification: Notification) {
         let button = item.button!
         button.image = NSImage(systemSymbolName: "waveform", accessibilityDescription: "刻度")?
-            .withSymbolConfiguration(.init(pointSize: 11, weight: .medium))
-        button.imagePosition = .imageLeading
-        button.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
-        button.title = " …"
+            .withSymbolConfiguration(.init(pointSize: 14, weight: .medium))
+        button.imagePosition = .imageOnly
+        button.toolTip = "刻度 · 正在读取本机记录"
         button.target = self
         button.action = #selector(togglePanel)
         popover.behavior = .transient
@@ -279,12 +278,10 @@ final class MenuApp: NSObject, NSApplicationDelegate, ObservableObject {
                 snapshot = s
                 status = clock(s.until) + " 更新"
                 let score = s.score.map(number) ?? "—"
-                item.button?.title = s.quota + "  ♥︎ " + score
                 item.button?.toolTip = "刻度 · 周额度剩余 " + s.quota + " · 今日工作强度 " + score + " 分"
                     + (s.observed.map { " · " + clock($0, date: true) + " 快照" } ?? "")
             } catch {
                 status = "更新失败"
-                item.button?.title = " —"
                 item.button?.toolTip = "刻度 · 刷新失败"
             }
         }
