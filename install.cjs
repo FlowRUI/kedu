@@ -99,7 +99,10 @@ function launchers(files){
     const command="& { $ErrorActionPreference='Stop';try { "+invoke+"; if ($LASTEXITCODE -ne 0){throw 'failed'} } catch { Add-Type -AssemblyName PresentationFramework; [Windows.MessageBox]::Show('刻度启动失败，请检查 Node.js 20+ 和端口 18431。') } }";
     const tmp=fs.mkdtempSync(join(root?home:os.tmpdir(),'kedu-'));
     try{
-      if(tray){
+      const packaged=join(__dirname,'KeduTray.exe');
+      if(tray&&stat(packaged)?.isFile()){
+        files.set(trayExe,fs.readFileSync(packaged));
+      }else if(tray){
         const framework=join(process.env.SystemRoot,'Microsoft.NET');
         const compiler=['Framework64','Framework'].map(f=>join(framework,f,'v4.0.30319','csc.exe')).find(f=>stat(f)?.isFile());
         if(!compiler)throw Error('请安装 .NET Framework 4.8，或使用 --web 安装普通版。');

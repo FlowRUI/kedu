@@ -34,11 +34,11 @@ Windows 任务栏右下角和 Mac 菜单栏都只留一个波形图标。鼠标�
 
 ## 安装步骤
 
-1. 从[最新发布](https://github.com/FlowRUI/kedu/releases/latest)下载 [kedu.zip](https://github.com/FlowRUI/kedu/releases/latest/download/kedu.zip) 和 [SHA256SUMS.txt](https://github.com/FlowRUI/kedu/releases/latest/download/SHA256SUMS.txt)，校验 SHA-256 后完整解压到临时目录。附件不可用时可使用仓库的 `v1.2.0` 标签。请勿覆盖已有个人目录。
+1. Windows 下载 [kedu-windows.zip](https://github.com/FlowRUI/kedu/releases/latest/download/kedu-windows.zip)，Mac 和 Linux 下载 [kedu.zip](https://github.com/FlowRUI/kedu/releases/latest/download/kedu.zip)。对照同一版本的 [SHA256SUMS.txt](https://github.com/FlowRUI/kedu/releases/latest/download/SHA256SUMS.txt) 校验对应文件的 SHA-256，完整解压到临时目录。附件不可用时可使用仓库的 `v1.2.0` 标签。请勿覆盖已有个人目录。
 2. 使用 Node.js 20 或更新版本。macOS 找不到 `node` 时，可检查 `/Applications/ChatGPT.app/Contents/Resources/node` 或 `/Applications/Codex.app/Contents/Resources/node` 并用可用的绝对路径运行。工作强度需要 Python 3.9 或更新版本。缺少 Python 时仍可查看额度与用量。无需 npm 安装。
 3. 在含 `install.cjs` 的目录中选择一种安装方式。
 
-**Windows 10 / 11 托盘版** 请在 Windows 本机的 PowerShell 或命令提示符中安装。需要 .NET Framework 4.8 和 Windows PowerShell。安装器用系统的 C# 编译器在本机生成托盘程序，无需安装 Visual Studio。工作强度还需能运行 `python` 或设置环境变量 `PYTHON3` 指向 Python 3.9+ 的可执行文件。
+**Windows 10 / 11 托盘版** 请在 Windows 本机的 PowerShell 或命令提示符中安装。需要 .NET Framework 4.8 和 Windows PowerShell。Windows 包带有未签名的托盘程序，不需要安装 Visual Studio。用源码或通用包安装时，安装器调用系统 C# 编译器在本机生成托盘程序。工作强度还需能运行 `python` 或设置环境变量 `PYTHON3` 指向 Python 3.9+ 的可执行文件。
 
 ```powershell
 node install.cjs --tray --desktop
@@ -68,7 +68,7 @@ node install.cjs --web --desktop
 | Windows | 任务栏右下角波形、桌面「刻度」或开始菜单 |
 | Linux 桌面 | 应用菜单中的「刻度」，或运行 `~/.local/share/Kedu/app/open.sh` |
 
-Linux 的启动入口尚未实机验证。公司设备可能限制运行应用或创建快捷方式。建议在宿主桌面系统安装，以读取该系统上的 Codex 记录。
+Windows 托盘已通过交叉编译与安装流程模拟，尚未在 Windows 桌面实测。Linux 的启动入口也尚未实机验证。公司设备可能限制运行应用或创建快捷方式。建议在宿主桌面系统安装，以读取该系统上的 Codex 记录。
 
 ### 退出、更新与卸载
 

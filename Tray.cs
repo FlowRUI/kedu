@@ -18,6 +18,10 @@ using System.Windows.Threading;
 using Forms = System.Windows.Forms;
 using Path = System.IO.Path;
 
+[assembly: AssemblyTitle("刻度")]
+[assembly: AssemblyProduct("刻度")]
+[assembly: AssemblyVersion("1.2.0.0")]
+
 sealed class Snapshot
 {
     public long until { get; set; }
