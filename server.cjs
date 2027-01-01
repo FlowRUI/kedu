@@ -14,7 +14,7 @@ let current, pending, titles;
 const pulseByDay=new Map();
 async function collect(){
   const end=Date.now(),today=day(end);
-  const pulse=run(process.env.PYTHON3||(process.platform==='win32'?'python':'python3'),['-X','utf8','-B',path.join(__dirname,'pulse.py'),today,pulseByDay.has(today)?'1':'7'],{timeout:150000})
+  const pulse=run(process.env.PYTHON3||(process.platform==='win32'?'python':'python3'),['-X','utf8','-B',path.join(__dirname,'pulse.py'),today,pulseByDay.has(today)?'1':'7'],{timeout:150000,windowsHide:true})
     .then(({stdout})=>stdout.trim().split('\n').map(x=>JSON.parse(x)))
     .catch(()=>[]);
   const raw=await scan(end);
@@ -48,6 +48,7 @@ const app=http.createServer(async(req,res)=>{
   }
   if(url==='/api/stop'&&req.method==='POST'){
     if(!installed||req.headers['x-kedu']!=='local')return fail(403);
+    res.setHeader('Connection','close');
     res.setHeader('Content-Type','application/json');
     res.end('{"ok":true}');
     app.close();
@@ -84,6 +85,7 @@ app.on('error',async err=>{
     }catch{}
   }
   console.error('无法启动，请确认本机 18431 端口没有被其他应用占用。');process.exitCode=1;
+  if(menuBar)process.stdin.destroy();
 });
 if(menuBar){
   process.stdin.resume().once('end',()=>app.close());

@@ -55,7 +55,7 @@ function modal(title,body){
 
 $('shareInstall').onclick=()=>{
  modal('分享刻度',`<p class="inviteText">把这句话发给能操作本机的 Codex，即可安装最新版本。</p>
- <div class="invite" id="invite">请按 https://github.com/FlowRUI/kedu 的 README 安装刻度，Mac 优先用菜单栏版，创建桌面图标并打开。</div>
+ <div class="invite" id="invite">请按 https://github.com/FlowRUI/kedu 的 README 安装或更新刻度，Windows 用托盘版，Mac 用菜单栏版，创建桌面图标并打开。</div>
  <div class="inviteActions"><button class="action" id="copyInvite">复制安装指令</button><a class="link" href="https://github.com/FlowRUI/kedu/releases/latest" target="_blank" rel="noopener noreferrer">手动下载 ↗</a></div>
  <p class="small" id="inviteHint" role="status">装好后双击桌面「刻度」，或在系统应用里搜索「刻度」。每台电脑只读取自己的记录。</p>`);
  $('copyInvite').onclick=async()=>{
@@ -70,7 +70,7 @@ $('shareInstall').onclick=()=>{
  };
 };
 $('stopApp').onclick=()=>{
- modal('退出刻度',`<p class="inviteText">${data.menuBar?'菜单栏图标将一同退出。':''}关闭本机服务后，可以随时从桌面图标重新打开。</p><button class="action" id="confirmStop">停止本机服务</button>`);
+ modal('退出刻度',`<p class="inviteText">${data.menuBar?'常驻图标将一同退出。':''}关闭本机服务后，可以随时从桌面图标重新打开。</p><button class="action" id="confirmStop">停止本机服务</button>`);
  $('confirmStop').onclick=async()=>{
    try{
      const r=await fetch('/api/stop',{method:'POST',headers:{'X-Kedu':'local'}});

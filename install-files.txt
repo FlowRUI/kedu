@@ -2,6 +2,8 @@ README.md
 install-files.txt
 install.cjs
 MenuBar.swift
+Tray.cs
+Tray.xaml
 index.html
 style.css
 view.js

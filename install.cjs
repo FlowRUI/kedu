@@ -17,12 +17,14 @@ const dir=join(data,'Kedu','app'),marker=join(dir,'.kedu-installed.json');
 const bundle=join(home,'Applications','刻度.app');
 const menu=win?join(!root&&process.env.APPDATA||join(home,'AppData','Roaming'),'Microsoft','Windows','Start Menu','Programs','刻度.lnk'):
   join(data,'applications','kedu.desktop');
-const desktop=join(home,'Desktop',mac?'刻度.app':win?'刻度.lnk':'刻度.desktop');
+let desktop=join(home,'Desktop',mac?'刻度.app':win?'刻度.lnk':'刻度.desktop');
 const url='http://127.0.0.1:18431';
 const stat=p=>fs.lstatSync(p,{throwIfNoEntry:false});
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const owned=stat(marker)?.isFile()?JSON.parse(fs.readFileSync(marker,'utf8')):null;
 const menuBar=mac&&(has('--menubar')||owned?.menuBar===true);
+const trayExe=join(dir,'KeduTray.exe');
+const tray=win&&(has('--open')?!!owned?.tray:!has('--web'));
 const quote=s=>"'"+s.replaceAll("'","'\\''")+"'";
 const psQuote=s=>"'"+s.replaceAll("'","''")+"'";
 
@@ -34,14 +36,36 @@ async function running(){
   return true;
 }
 async function stop(){
-  if(root||!owned||!await running())return;
-  const res=await fetch(url+'/api/stop',{method:'POST',headers:{'X-Kedu':'local'},redirect:'error',signal:AbortSignal.timeout(2000)});
-  if(!res.ok||!(await res.json()).ok)throw Error('请先关闭手动启动的刻度服务，再重试。');
-  for(let i=0;i<25;i++){await delay(100);if(!await running())return;}
-  throw Error('本机服务尚未退出，请稍后再试。');
+  if(root||!owned)return;
+  if(await running()){
+    const res=await fetch(url+'/api/stop',{method:'POST',headers:{'X-Kedu':'local'},redirect:'error',signal:AbortSignal.timeout(2000)});
+    if(!res.ok||!(await res.json()).ok)throw Error('请先关闭手动启动的刻度服务，再重试。');
+    for(let i=0;i<50;i++){await delay(100);if(!await running())break;}
+    if(await running())throw Error('本机服务尚未退出，请稍后再试。');
+  }
+  // Windows keeps the image locked briefly after the server releases its port.
+  if(win&&owned.tray&&stat(trayExe)){
+    for(let i=0;i<50;i++){
+      try{fs.closeSync(fs.openSync(trayExe,'r+'));return;}
+      catch(e){if(!['EPERM','EACCES','EBUSY'].includes(e.code))throw e;}
+      await delay(100);
+    }
+    throw Error('请先右键退出刻度托盘，再重试。');
+  }
 }
 async function open(){
   if(root)throw Error('隔离测试目录不启动服务');
+  if(tray){
+    const child=spawn(trayExe,[process.execPath],{cwd:dir,detached:true,stdio:'ignore'});
+    await new Promise((resolve,reject)=>child.once('spawn',resolve).once('error',reject));
+    child.unref();
+    for(let i=0;i<120;i++){
+      await delay(100);
+      if(await running()){console.log('刻度已启动，请查看任务栏右下角的波形图标。');return;}
+      if(child.exitCode!==null)break;
+    }
+    throw Error('托盘启动失败，请检查 Node.js 20+ 和本机端口 18431。');
+  }
   if(menuBar){
     // The old menu app may still be quitting after its server releases the port.
     const launch=owned?.menuBar&&!has('--open')?['-n',bundle]:[bundle];
@@ -74,15 +98,30 @@ function launchers(files){
     const command="& { $ErrorActionPreference='Stop';try { "+invoke+"; if ($LASTEXITCODE -ne 0){throw 'failed'} } catch { Add-Type -AssemblyName PresentationFramework; [Windows.MessageBox]::Show('刻度启动失败，请检查 Node.js 20+ 和端口 18431。') } }";
     const tmp=fs.mkdtempSync(join(root?home:os.tmpdir(),'kedu-'));
     try{
+      if(tray){
+        const framework=join(process.env.SystemRoot,'Microsoft.NET');
+        const compiler=['Framework64','Framework'].map(f=>join(framework,f,'v4.0.30319','csc.exe')).find(f=>stat(f)?.isFile());
+        if(!compiler)throw Error('请安装 .NET Framework 4.8，或使用 --web 安装普通版。');
+        const exe=join(tmp,'KeduTray.exe');
+        const refs=['System','System.Core','System.Xml','System.Drawing','System.Windows.Forms','System.Net.Http',
+          'System.Web.Extensions','WindowsBase','PresentationCore','PresentationFramework','System.Xaml'];
+        const build=spawnSync(compiler,['/noconfig','/nologo','/target:winexe','/optimize+','/codepage:65001',
+          '/lib:'+join(path.dirname(compiler),'WPF'),...refs.map(r=>'/reference:'+r+'.dll'),
+          '/win32icon:kedu.ico','/resource:Tray.xaml,Tray.xaml','/out:'+exe,'Tray.cs'],
+          {cwd:__dirname,stdio:'inherit',windowsHide:true});
+        if(build.status!==0)throw Error('托盘编译失败，原安装未更改。请检查 .NET Framework 4.8 或用 --web 安装普通版。');
+        files.set(trayExe,fs.readFileSync(exe));
+      }
       const lnk=join(tmp,'entry.lnk');
-      const script=`$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:KEDU_LINK)
-$s.TargetPath=(Get-Command powershell.exe).Source
+      const script=`$ErrorActionPreference='Stop'
+$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:KEDU_LINK)
+if ($env:KEDU_TRAY) { $s.TargetPath=$env:KEDU_TRAY } else { $s.TargetPath=(Get-Command powershell.exe).Source; $s.WindowStyle=7 }
 $s.Arguments=$env:KEDU_ARGS
 $s.IconLocation=$env:KEDU_ICON
-$s.WindowStyle=7
 $s.Save()`;
       const r=spawnSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',script],{windowsHide:true,env:{...process.env,
-        KEDU_LINK:lnk,KEDU_ICON:join(dir,'kedu.ico'),KEDU_ARGS:'-NoProfile -NonInteractive -WindowStyle Hidden -Command "'+command+'"'}});
+        KEDU_LINK:lnk,KEDU_ICON:join(dir,'kedu.ico'),KEDU_TRAY:tray?trayExe:'',
+        KEDU_ARGS:tray?'"'+process.execPath+'"':'-NoProfile -NonInteractive -WindowStyle Hidden -Command "'+command+'"'}});
       if(r.status!==0)throw Error('无法创建开始菜单快捷方式。');
       files.set(menu,fs.readFileSync(lnk));
     }finally{fs.rmSync(tmp,{recursive:true,force:true});}
@@ -110,8 +149,8 @@ exit 1
 <key>CFBundleDisplayName</key><string>刻度</string>
 <key>CFBundleExecutable</key><string>Kedu</string>
 <key>CFBundleIconFile</key><string>kedu.icns</string>
-<key>CFBundleShortVersionString</key><string>1.1.1</string>
-<key>CFBundleVersion</key><string>3</string>
+<key>CFBundleShortVersionString</key><string>1.2.0</string>
+<key>CFBundleVersion</key><string>4</string>
 ${menuBar?'<key>KeduNode</key><string>'+process.execPath.replaceAll('&','&amp;').replaceAll('<','&lt;')+'</string>':''}
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSUIElement</key><true/>
@@ -149,6 +188,14 @@ async function main(){
   if(+process.versions.node.split('.')[0]<20)throw Error('请使用 Node.js 20 或更高版本。');
   if(has('--stop')){await stop();return;}
   if(has('--open')){if(!owned)throw Error('请先安装刻度。');return open();}
+  if(has('--tray')&&(!win||has('--web')))throw Error('--tray 仅适用于 Windows，不能与 --web 同用。');
+  if(win&&!root&&(has('--desktop')||owned?.desktop)){
+    const location=spawnSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',
+      "[Console]::OutputEncoding=[Text.Encoding]::UTF8; [Environment]::GetFolderPath('DesktopDirectory')"],
+      {windowsHide:true,encoding:'utf8'});
+    const folder=location.stdout?.trim();
+    if(folder&&path.isAbsolute(folder)&&(!owned?.desktop||!stat(desktop)))desktop=join(folder,'刻度.lnk');
+  }
   const files=new Map(),uninstall=has('--uninstall');
   if(!uninstall){
     const list=fs.readFileSync(join(__dirname,'install-files.txt'),'utf8').trim().split(/\r?\n/);
@@ -188,7 +235,7 @@ async function main(){
     for(const d of [...dirs].sort((a,b)=>b.length-a.length))if(stat(d)&&!fs.readdirSync(d).length)fs.rmdirSync(d);
     console.log('刻度已卸载，保留统计与其他文件。');return;
   }
-  const record={desktop:files.has(desktop),menuBar,files:{}};
+  const record={desktop:files.has(desktop),menuBar,tray,files:{}};
   for(const [p,body] of files){
     fs.mkdirSync(path.dirname(p),{recursive:true});
     if(body===null){if(!stat(p))fs.symlinkSync(bundle,p);}
