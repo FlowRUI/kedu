@@ -5,7 +5,9 @@ using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Reflection;
+using System.Text.RegularExpressions;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows;
 using System.Windows.Controls;
@@ -20,7 +22,7 @@ using Path = System.IO.Path;
 
 [assembly: AssemblyTitle("刻度")]
 [assembly: AssemblyProduct("刻度")]
-[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyVersion("1.4.0.0")]
 
 class Quota
 {
@@ -33,6 +35,7 @@ class Quota
 
 sealed class Snapshot : Quota
 {
+    public string update { get; set; }
     public int minutes { get; set; }
     public Quota five { get; set; }
     public long until { get; set; }
@@ -105,6 +108,7 @@ sealed class Tray
         };
         Button("RefreshButton").IsEnabled = false;
         Button("RefreshButton").Click += (s,e) => Refresh(true);
+        Button("UpdateButton").Click += (s,e) => InstallUpdate();
         Button("QuotaButton").Click += (s,e) => Open(Home + ((Button)s).Tag);
         Button("FiveButton").Click += (s,e) => Open(Home + "#quota5");
         Button("WorkButton").Click += (s,e) => Open(Home + "#work");
@@ -118,6 +122,7 @@ sealed class Tray
         AddItem("打开看板", () => Open(Home + "#week"));
         AddItem("按时段查看", () => Open(Home + "#inspect"));
         AddItem("重新扫描", () => Refresh(true));
+        AddItem("支持作者", () => Open("https://github.com/FlowRUI/kedu"));
         menu.Items.Add(new Separator());
         AddItem("退出刻度", () => Quit(0));
         icon.Icon = new System.Drawing.Icon(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "kedu.ico"));
@@ -221,6 +226,27 @@ sealed class Tray
         catch (System.ComponentModel.Win32Exception) { MessageBox.Show("请在浏览器中打开 " + url, "刻度"); }
     }
 
+    async void InstallUpdate()
+    {
+        var button = Button("UpdateButton");
+        if (!button.IsEnabled || button.Tag == null) return;
+        button.IsEnabled = false;
+        Text("UpdateLabel").Text = "发现新版本 " + button.Tag;
+        Text("UpdateAction").Text = "正在更新…";
+        try {
+            using (var worker = Process.Start(new ProcessStartInfo {
+                FileName = server.StartInfo.FileName, WorkingDirectory = server.StartInfo.WorkingDirectory,
+                Arguments = "update.cjs " + button.Tag, UseShellExecute = false, CreateNoWindow = true
+            })) {
+                await Task.Run(() => worker.WaitForExit());
+                if (worker.ExitCode == 0) return;
+            }
+        } catch (System.ComponentModel.Win32Exception) {}
+        Text("UpdateLabel").Text = "更新失败";
+        Text("UpdateAction").Text = "重试 ›";
+        button.IsEnabled = true;
+    }
+
     async void Refresh(bool force)
     {
         if (!ready || busy || quitting) return;
@@ -302,6 +328,13 @@ sealed class Tray
         reset.IsEnabled = s.tiboDeadline > s.until && (!s.reset.HasValue || s.tiboDeadline < s.reset);
         reset.Content = reset.IsEnabled ? "Tibo 预告 · " + Clock(s.tiboDeadline.Value) + " 前" : normal;
         reset.ToolTip = reset.IsEnabled ? "Codex Resets 整理，额外重置仅供参考。常规时间：" + normal : normal;
+        var update = Button("UpdateButton");
+        if (update.IsEnabled && !Equals(update.Tag, s.update)) {
+            update.Tag = Regex.IsMatch(s.update ?? "", @"\Av[0-9]+\.[0-9]+\.[0-9]+\z") ? s.update : null;
+            update.Visibility = update.Tag == null ? Visibility.Collapsed : Visibility.Visible;
+            Text("UpdateLabel").Text = "发现新版本 " + update.Tag;
+            Text("UpdateAction").Text = "立即更新 ›";
+        }
         Trend(s);
         Scores(s.scores);
         ((FrameworkElement)panel.FindName("LoadingPanel")).Visibility = Visibility.Collapsed;

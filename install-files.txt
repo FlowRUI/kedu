@@ -9,6 +9,7 @@ style.css
 view.js
 week.js
 server.cjs
+update.cjs
 tibo.cjs
 scan-parser.cjs
 scan.cjs

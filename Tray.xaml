@@ -218,6 +218,13 @@
                         </Button.ContentTemplate>
                     </Button>
                 </DockPanel>
+                <Border Height="1" Background="#E4E4E8" Margin="0,8,0,0" Visibility="{Binding Visibility, ElementName=UpdateButton}"/>
+                <Button Name="UpdateButton" Style="{StaticResource Reading}" Margin="-6,8,-6,0" Visibility="Collapsed">
+                    <DockPanel>
+                        <TextBlock Name="UpdateAction" DockPanel.Dock="Right" Foreground="{StaticResource Blue}" FontWeight="SemiBold"/>
+                        <TextBlock Name="UpdateLabel" TextTrimming="CharacterEllipsis" Style="{StaticResource Caption}"/>
+                    </DockPanel>
+                </Button>
             </StackPanel>
         </StackPanel>
     </Grid>

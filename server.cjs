@@ -10,7 +10,7 @@ const tibo=require('./tibo.cjs').detector(installed?path.join(__dirname,'.kedu-t
 const port=18431,host='127.0.0.1:'+port;
 const base='http://'+host;
 const media={'/':'text/html','/week.js':'application/javascript','/view.js':'application/javascript','/style.css':'text/css'};
-let current, pending, titles;
+let current, pending, titles, update;
 const pulseByDay=new Map();
 const shutdown=new AbortController();
 function stop(){
@@ -67,7 +67,7 @@ const app=http.createServer(async(req,res)=>{
       const raw=await(pending||current);
       const result={...raw,tibo:tibo.status(raw.quota)};
       res.setHeader('Content-Type','application/json; charset=utf-8');
-      if(url==='/api/menu')res.end(JSON.stringify(menuSummary(result)));
+      if(url==='/api/menu')res.end(JSON.stringify({...menuSummary(result),update}));
       else res.end(JSON.stringify(req.headers['x-kedu-titles']==='1'?{...result,titles}:result));
     }catch{fail(500)}
     return;
@@ -78,7 +78,10 @@ const app=http.createServer(async(req,res)=>{
   res.end(fs.readFileSync(path.join(__dirname,url==='/'?'index.html':url.slice(1))));
 });
 function openPage(){
-  const check=()=>tibo.check().catch(()=>console.warn('无法保存 Tibo 探测器状态'));
+  const check=()=>{
+    tibo.check().catch(()=>console.warn('无法保存 Tibo 探测器状态'));
+    if(installed&&menuBar)require('./update.cjs').check().then(tag=>{update=tag});
+  };
   check();
   setInterval(check,60000).unref();
   console.log('刻度已就绪  '+base);

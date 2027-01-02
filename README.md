@@ -34,7 +34,7 @@ Windows 任务栏右下角和 Mac 菜单栏都只留一个波形图标。鼠标�
 
 ## 安装步骤
 
-1. Windows 下载 [kedu-windows.zip](https://github.com/FlowRUI/kedu/releases/latest/download/kedu-windows.zip)，Mac 和 Linux 下载 [kedu.zip](https://github.com/FlowRUI/kedu/releases/latest/download/kedu.zip)。对照同一版本的 [SHA256SUMS.txt](https://github.com/FlowRUI/kedu/releases/latest/download/SHA256SUMS.txt) 校验对应文件的 SHA-256，完整解压到临时目录。附件不可用时可使用仓库的 `v1.3.0` 标签。请勿覆盖已有个人目录。
+1. Windows 下载 [kedu-windows.zip](https://github.com/FlowRUI/kedu/releases/latest/download/kedu-windows.zip)，Mac 和 Linux 下载 [kedu.zip](https://github.com/FlowRUI/kedu/releases/latest/download/kedu.zip)。对照同一版本的 [SHA256SUMS.txt](https://github.com/FlowRUI/kedu/releases/latest/download/SHA256SUMS.txt) 校验对应文件的 SHA-256，完整解压到临时目录。附件不可用时可使用仓库中与发布版本对应的标签。请勿覆盖已有个人目录。
 2. 使用 Node.js 20 或更新版本。macOS 找不到 `node` 时，可检查 `/Applications/ChatGPT.app/Contents/Resources/node` 或 `/Applications/Codex.app/Contents/Resources/node` 并用可用的绝对路径运行。工作强度需要 Python 3.9 或更新版本。缺少 Python 时仍可查看额度与用量。无需 npm 安装。
 3. 在含 `install.cjs` 的目录中选择一种安装方式。
 
@@ -44,7 +44,7 @@ Windows 任务栏右下角和 Mac 菜单栏都只留一个波形图标。鼠标�
 node install.cjs --tray --desktop
 ```
 
-Windows 默认安装托盘版。旧版用户用同一命令升级，保留 Tibo 设置。启动后自动弹出摘要，再次双击桌面图标可唤回同一个浮窗。左键展开或收起，右键可打开看板、按时段查看、刷新或退出。每 3 分钟更新一次。只在 WSL 里运行 Codex 的用户，请先确认 Windows 可以读到对应的日志目录。
+Windows 默认安装托盘版。旧版用户用同一命令升级，保留 Tibo 设置。启动后自动弹出摘要，再次双击桌面图标可唤回同一个浮窗。左键展开或收起，右键可打开看板、按时段查看、刷新或退出。每 3 分钟刷新本机统计。只在 WSL 里运行 Codex 的用户，请先确认 Windows 可以读到对应的日志目录。
 
 **Mac 菜单栏版** 需要 macOS 13 及以上、Swift 命令行工具和 `codesign`。应用在本机编译并做本地签名，未经 Apple 公证。装好后点击波形或双击桌面图标，按「打开看板」进入详情。
 
@@ -74,7 +74,9 @@ Windows 托盘已通过交叉编译与安装流程模拟，尚未在 Windows 桌
 
 关闭浏览器标签页后，服务仍可在本机访问。点击右上角「… → 退出刻度」即可停止。不会设置开机自启。Mac 菜单栏版升级时会保留安装方式，换过 Node 路径请重新运行安装器。
 
-在解压目录中可以使用以下命令，也可以让 Codex 帮你运行。更新时重新下载最新版，校验、解压并再次运行安装命令。
+从 1.4.0 起，Mac 菜单栏版和 Windows 托盘版在运行期间按本地日期每天自动检查一次。发现新版后，点浮窗底部的「立即更新」，刻度会下载对应平台的安装包，校验 SHA-256 后安装并重新打开。没有新版时浮窗保持原样。
+
+1.3.0 及更早版本需要先用上面的一句话升级一次。也可手动下载最新版，校验、解压后再次运行安装命令。
 
 | 命令 | 用途 |
 | --- | --- |
@@ -86,7 +88,8 @@ Windows 托盘已通过交叉编译与安装流程模拟，尚未在 Windows 桌
 
 ## 数据范围
 
-- **默认离线。** 可选的 Tibo 探测器只向 [Codex Resets](https://codex-resets.com/) 请求公开状态。首次开启立即检查，以后按电脑本地时间每晚 21:00 检查，错过后恢复运行补一次。站点可看到网络请求的 IP 和客户端名称。不会向它发送本地日志、标题、额度或账号信息。预告不能保证你的账号获得重置，不会自动使用重置卡。
+- **版本检查。** 菜单栏和托盘版会访问 GitHub 的公开发布页。只有点击更新才会下载安装包。GitHub 能看到请求 IP 和客户端信息，刻度不会发送本机使用数据。普通网页版不自动检查版本。
+- **可选的 Tibo 探测器**只向 [Codex Resets](https://codex-resets.com/) 请求公开状态。首次开启立即检查，以后按电脑本地时间每晚 21:00 检查，错过后恢复运行补一次。站点可看到网络请求的 IP 和客户端名称。不会向它发送本地日志、标题、额度或账号信息。预告不能保证你的账号获得重置，不会自动使用重置卡。
 
 - 服务只监听 `127.0.0.1:18431`。程序读取本地日志，不上传统计，不跨设备同步，不需要公开你的账号或提示词。其他用户拿到的只有程序。访问权限足够的本机程序仍可读取本机统计。
 - 刻度按本机日志里的实际周期显示周额度和五小时额度，无需选择套餐。没读到额度时仍能查看本机用量。额度快照可能反映同一账号在其他设备上的消耗。请求与 Token 统计只覆盖本机可读记录，无法据此证明单个会话实际扣掉的额度。

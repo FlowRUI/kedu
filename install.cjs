@@ -153,8 +153,8 @@ exit 1
 <key>CFBundleDisplayName</key><string>刻度</string>
 <key>CFBundleExecutable</key><string>Kedu</string>
 <key>CFBundleIconFile</key><string>kedu.icns</string>
-<key>CFBundleShortVersionString</key><string>1.3.0</string>
-<key>CFBundleVersion</key><string>5</string>
+<key>CFBundleShortVersionString</key><string>${require('./update.cjs').version}</string>
+<key>CFBundleVersion</key><string>6</string>
 ${menuBar?'<key>KeduNode</key><string>'+process.execPath.replaceAll('&','&amp;').replaceAll('<','&lt;')+'</string>':''}
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSUIElement</key><true/>
@@ -238,6 +238,7 @@ async function main(){
   if(uninstall){
     fs.unlinkSync(marker);
     fs.rmSync(join(dir,'.kedu-tibo.json'),{force:true});
+    fs.rmSync(join(dir,'.kedu-update.json'),{force:true});
     for(const d of [...dirs].sort((a,b)=>b.length-a.length))if(stat(d)&&!fs.readdirSync(d).length)fs.rmdirSync(d);
     console.log('刻度已卸载，保留统计与其他文件。');return;
   }

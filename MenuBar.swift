@@ -25,6 +25,7 @@ struct Snapshot: Decodable {
     let trend: [[Double]]
     let scores: [Double?]
     let partial: Bool
+    let update: String?
 
     var toolTip: String {
         var text = "刻度"
@@ -51,6 +52,10 @@ private func clock(_ millis: Double, date: Bool = false) -> String {
     return formatter.string(from: Date(timeIntervalSince1970: millis / 1000))
 }
 
+enum UpgradeState: String {
+    case available = "立即更新 ›", installing = "正在更新…", failed = "重试 ›"
+}
+
 struct Panel: View {
     @ObservedObject var app: MenuApp
 
@@ -68,6 +73,9 @@ struct Panel: View {
                 }.disabled(app.loading).help("重新扫描").accessibilityLabel("重新扫描")
                 Menu {
                     Button("按时段查看") { app.open("inspect") }
+                    Button("支持作者") {
+                        NSWorkspace.shared.open(URL(string: "https://github.com/FlowRUI/kedu")!)
+                    }
                     Divider()
                     Button("退出刻度") { NSApp.terminate(nil) }
                 } label: {
@@ -155,6 +163,16 @@ struct Panel: View {
                         }.foregroundStyle(.blue).fontWeight(.medium).frame(height: 24)
                     }
                 }.font(.system(size: 12)).foregroundStyle(.secondary).padding(.top, 10)
+                if let version = s.update {
+                    Divider().padding(.vertical, 10)
+                    Button { app.upgrade(version) } label: {
+                        HStack {
+                            Text(app.upgradeState == .failed ? "更新失败" : "发现新版本 \(version)")
+                            Spacer()
+                            Text(app.upgradeState.rawValue).foregroundStyle(.blue).fontWeight(.medium)
+                        }.font(.system(size: 12)).frame(height: 24).contentShape(Rectangle())
+                    }.disabled(app.upgradeState == .installing)
+                }
             } else if app.loading {
                 ProgressView("正在读取本机记录…").controlSize(.small).padding(.vertical, 46)
             } else {
@@ -239,6 +257,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, ObservableObject {
     @Published var snapshot: Snapshot?
     @Published var status = "启动中"
     @Published var loading = true
+    @Published var upgradeState = UpgradeState.available
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let popover = NSPopover()
     private let server = Process()
@@ -302,6 +321,22 @@ final class MenuApp: NSObject, NSApplicationDelegate, ObservableObject {
 
     @objc private func tick() { refresh(force: true) }
 
+    func upgrade(_ version: String) {
+        guard upgradeState != .installing, let dir = server.currentDirectoryURL else { return }
+        upgradeState = .installing
+        let installer = Process()
+        installer.executableURL = server.executableURL
+        installer.currentDirectoryURL = dir
+        installer.environment = server.environment
+        installer.arguments = [dir.appendingPathComponent("update.cjs").path, version]
+        installer.terminationHandler = { process in
+            if process.terminationStatus != 0 {
+                DispatchQueue.main.async { self.upgradeState = .failed }
+            }
+        }
+        do { try installer.run() } catch { upgradeState = .failed }
+    }
+
     func refresh(force: Bool = false) {
         guard !loading else { return }
         loading = true
@@ -321,6 +356,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, ObservableObject {
             do {
                 let (data, _) = try await URLSession.shared.data(for: request)
                 let s = try JSONDecoder().decode(Snapshot.self, from: data)
+                if s.update != snapshot?.update && upgradeState == .failed { upgradeState = .available }
                 snapshot = s
                 status = clock(s.until) + " 更新"
                 item.button?.toolTip = s.toolTip
