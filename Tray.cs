@@ -20,19 +20,25 @@ using Path = System.IO.Path;
 
 [assembly: AssemblyTitle("刻度")]
 [assembly: AssemblyProduct("刻度")]
-[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
 
-sealed class Snapshot
+class Quota
 {
-    public long until { get; set; }
     public long? observed { get; set; }
     public long? reset { get; set; }
-    public long? tiboDeadline { get; set; }
     public double? remaining { get; set; }
-    public double? drop { get; set; }
     public double? budget { get; set; }
-    public double? score { get; set; }
     public string countdown { get; set; }
+}
+
+sealed class Snapshot : Quota
+{
+    public int minutes { get; set; }
+    public Quota five { get; set; }
+    public long until { get; set; }
+    public long? tiboDeadline { get; set; }
+    public double? drop { get; set; }
+    public double? score { get; set; }
     public int sessions { get; set; }
     public int count { get; set; }
     public int? main { get; set; }
@@ -99,7 +105,8 @@ sealed class Tray
         };
         Button("RefreshButton").IsEnabled = false;
         Button("RefreshButton").Click += (s,e) => Refresh(true);
-        Button("QuotaButton").Click += (s,e) => Open(Home + "#quota");
+        Button("QuotaButton").Click += (s,e) => Open(Home + ((Button)s).Tag);
+        Button("FiveButton").Click += (s,e) => Open(Home + "#quota5");
         Button("WorkButton").Click += (s,e) => Open(Home + "#work");
         Button("DashboardButton").Click += (s,e) => Open(Home + "#week");
         Button("ResetButton").Click += (s,e) => Open("https://codex-resets.com/");
@@ -240,26 +247,50 @@ sealed class Tray
     }
 
     static string Num(double? n) { return n.HasValue ? n.Value.ToString("#,0.##", CultureInfo.InvariantCulture) : "—"; }
+    static string Percent(double? n) { return n.HasValue ? Num(n) + "%" : "—"; }
     static string Clock(long ms, bool date = true) {
         return DateTimeOffset.FromUnixTimeMilliseconds(ms).LocalDateTime.ToString(date ? "M月d日 HH:mm" : "HH:mm");
     }
 
     void Render(Snapshot s)
     {
-        string quota = Num(s.remaining), score = Num(s.score);
+        bool hourly = s.minutes == 300;
+        string label = hourly ? "五小时额度" : "周额度剩余";
         string stamp = s.observed.HasValue ? Clock(s.observed.Value) + " 快照" : "";
-        string tip = "刻度 · 周额度剩余 " + quota + (s.remaining.HasValue ? "%" : "")
-            + " · 今日工作强度 " + score + (s.score.HasValue ? " 分" : "") + (stamp == "" ? "" : " · " + stamp);
+        string tip = "刻度";
+        if (s.minutes != 0) tip += " · " + label + " " + Percent(s.remaining);
+        if (s.five != null) tip += " · 五小时额度 " + Percent(s.five.remaining);
+        tip += " · 今日工作强度 " + Num(s.score) + (s.score.HasValue ? " 分" : "");
+        if (s.minutes != 0 && stamp != "" && s.five == null) tip += " · " + stamp;
         icon.Text = tip.Length > 63 ? tip.Substring(0,63) : tip;
         Text("HeaderStatus").Text = Clock(s.until,false) + " 更新";
-        Text("QuotaValue").Text = quota;
+        var quota = Button("QuotaButton");
+        quota.Visibility = s.minutes == 0 ? Visibility.Collapsed : Visibility.Visible;
+        quota.Tag = hourly ? "#quota5" : "#quota";
+        quota.ToolTip = stamp == "" ? "查看额度明细" : stamp + " · 点击查看额度走势";
+        Text("QuotaLabel").Text = label;
+        Text("QuotaValue").Text = Num(s.remaining);
         Text("QuotaUnit").Text = s.remaining.HasValue ? "%" : "";
-        Button("QuotaButton").ToolTip = stamp == "" ? "查看额度明细" : stamp + " · 点击查看额度走势";
         Text("Countdown").Text = s.countdown;
-        Text("Budget").Text = s.budget.HasValue ? Num(s.budget) + "%" : "—";
+        Text("BudgetLabel").Text = hourly ? "时均预算" : "日均预算";
+        ((FrameworkElement)panel.FindName("BudgetMetric")).ToolTip = hourly
+            ? "剩余五小时额度按剩余时间均分，不足一小时按一小时计。仅供参考。"
+            : "剩余周额度按剩余时间均分，不足一天按一天计。仅供参考。";
+        Text("Budget").Text = Percent(s.budget);
+        var five = Button("FiveButton");
+        five.Visibility = s.five == null ? Visibility.Collapsed : Visibility.Visible;
+        if (s.five != null) {
+            Text("FiveValue").Text = Percent(s.five.remaining);
+            Text("FiveCountdown").Text = s.five.reset > s.until ? "距重置 " + s.five.countdown
+                : s.five.reset.HasValue ? "已过重置时间" : "暂无重置时间";
+            five.ToolTip = (s.five.reset.HasValue ? Clock(s.five.reset.Value) + " 重置" : "暂无重置时间")
+                + " · 时均预算 " + Percent(s.five.budget);
+        }
         Text("Sessions").Text = Num(s.sessions);
         Text("Sessions").ToolTip = "本机主会话和子代理合计，" + Num(s.count) + " 次请求";
-        Text("ScoreValue").Text = score;
+        Text("UsageSummary").Visibility = s.minutes == 0 ? Visibility.Visible : Visibility.Collapsed;
+        Text("UsageSummary").Text = "今日 " + Num(s.sessions) + " 个会话 · " + Num(s.count) + " 次请求";
+        Text("ScoreValue").Text = Num(s.score);
         Text("ScoreUnit").Text = s.score.HasValue ? "分" : "";
         Button("WorkButton").ToolTip = s.score.HasValue ? "查看工作强度和六维评分依据" : "工作强度需要 Python 3.9 或更新版本";
         Text("MainCount").Text = Num(s.main);
@@ -281,12 +312,13 @@ sealed class Tray
     {
         var canvas = (Canvas)panel.FindName("TrendCanvas");
         canvas.Children.Clear();
+        string period = s.minutes == 300 ? "本轮" : "今日";
         double[][] points = s.trend;
         if (points.Length < 2 || !s.drop.HasValue) {
-            Text("TrendLabel").Text = s.remaining.HasValue ? "今日暂无可比记录" : "等待额度快照";
+            Text("TrendLabel").Text = s.remaining.HasValue ? period + "暂无可比记录" : "等待额度快照";
             return;
         }
-        Text("TrendLabel").Text = s.drop == 0 ? "今日首尾持平" : "今日下降 " + Num(s.drop) + " 个百分点";
+        Text("TrendLabel").Text = period + (s.drop == 0 ? "首尾持平" : "下降 " + Num(s.drop) + " 个百分点");
         double hi = points.Max(p => p[1]), range = hi - points.Min(p => p[1]);
         double span = Math.Max(1, points.Last()[0] - points[0][0]);
         Point prev = new Point();

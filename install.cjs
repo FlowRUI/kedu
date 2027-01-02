@@ -153,8 +153,8 @@ exit 1
 <key>CFBundleDisplayName</key><string>刻度</string>
 <key>CFBundleExecutable</key><string>Kedu</string>
 <key>CFBundleIconFile</key><string>kedu.icns</string>
-<key>CFBundleShortVersionString</key><string>1.2.0</string>
-<key>CFBundleVersion</key><string>4</string>
+<key>CFBundleShortVersionString</key><string>1.3.0</string>
+<key>CFBundleVersion</key><string>5</string>
 ${menuBar?'<key>KeduNode</key><string>'+process.execPath.replaceAll('&','&amp;').replaceAll('<','&lt;')+'</string>':''}
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSUIElement</key><true/>

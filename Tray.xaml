@@ -100,7 +100,7 @@
                         <StackPanel Margin="0,0,8,0">
                             <StackPanel Orientation="Horizontal">
                                 <Path Fill="#0A84FF" Data="M9,0 L0,9 H5 L3,15 L12,6 H7 Z" VerticalAlignment="Center" Margin="1,0,5,0"/>
-                                <TextBlock Text="周额度剩余" FontSize="13" FontWeight="SemiBold"/>
+                                <TextBlock Name="QuotaLabel" FontSize="13" FontWeight="SemiBold"/>
                                 <Path Style="{StaticResource Chevron}"/>
                             </StackPanel>
                             <Viewbox Height="49" HorizontalAlignment="Left" StretchDirection="DownOnly">
@@ -112,13 +112,13 @@
                         </StackPanel>
                     </DockPanel>
                 </Button>
-                <UniformGrid Columns="3" Margin="0,0,-10,15">
+                <UniformGrid Columns="3" Margin="0,0,-10,15" Visibility="{Binding Visibility, ElementName=QuotaButton}">
                     <StackPanel>
                         <TextBlock Text="距重置" Style="{StaticResource Caption}"/>
                         <TextBlock Name="Countdown" Style="{StaticResource Metric}"/>
                     </StackPanel>
-                    <StackPanel ToolTip="剩余周额度按剩余时间均分，不足一天按一天计。仅供参考。">
-                        <TextBlock Text="日均预算" Style="{StaticResource Caption}"/>
+                    <StackPanel Name="BudgetMetric">
+                        <TextBlock Name="BudgetLabel" Style="{StaticResource Caption}"/>
                         <TextBlock Name="Budget" Style="{StaticResource Metric}"/>
                     </StackPanel>
                     <StackPanel>
@@ -126,7 +126,19 @@
                         <TextBlock Name="Sessions" Style="{StaticResource Metric}"/>
                     </StackPanel>
                 </UniformGrid>
-                <Border Height="1" Background="#E4E4E8"/>
+                <Button Name="FiveButton" Style="{StaticResource Reading}" Margin="-6,-7,-6,7" Visibility="Collapsed">
+                    <DockPanel>
+                        <Path DockPanel.Dock="Right" Style="{StaticResource Chevron}"/>
+                        <TextBlock Name="FiveCountdown" DockPanel.Dock="Right" VerticalAlignment="Center" Style="{StaticResource Caption}"/>
+                        <StackPanel Orientation="Horizontal">
+                            <Path Stroke="{StaticResource Blue}" StrokeThickness="1.4" StrokeLineJoin="Round" VerticalAlignment="Center"
+                                  Data="M7,1 A6,6 0 1 1 7,13 A6,6 0 1 1 7,1 M7,3.5 V7 L10,9" Margin="0,0,5,0"/>
+                            <TextBlock Text="五小时额度" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            <TextBlock Name="FiveValue" FontSize="16" FontWeight="SemiBold" Margin="8,0,0,0"/>
+                        </StackPanel>
+                    </DockPanel>
+                </Button>
+                <Border Height="1" Background="#E4E4E8" Visibility="{Binding Visibility, ElementName=QuotaButton}"/>
                 <Button Name="WorkButton" Style="{StaticResource Reading}" ToolTip="查看工作强度和六维评分依据">
                     <DockPanel>
                         <StackPanel DockPanel.Dock="Right" Width="144">
@@ -174,7 +186,10 @@
                                   StrokeLineJoin="Round" Margin="5,0,0,0" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
+                    <TextBlock Name="UsageSummary" Visibility="Collapsed" Margin="6,0,0,0" VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis" Style="{StaticResource Caption}"/>
                     <Button Name="ResetButton" HorizontalAlignment="Left" Padding="5,0" Content="暂无重置时间"
+                            Visibility="{Binding Visibility, ElementName=QuotaButton}"
                             IsEnabled="False" ToolTipService.ShowOnDisabled="True">
                         <Button.Style>
                             <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">

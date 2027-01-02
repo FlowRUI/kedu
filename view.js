@@ -9,34 +9,47 @@ const percent=v=>v==null?'—':n(100*v)+'%';
 const rest=s=>n(100-s.used)+'%';
 const compact=v=>v>=1e8?n(v/1e8)+' 亿':v>=1e4?n(v/1e4)+' 万':n(v);
 const safe=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
-const names={week:'本机用量',quota:'周额度走势',inspect:'会话用量'};
-const tab=()=>Object.hasOwn(names,location.hash.slice(1))?location.hash.slice(1):'week';
+const names={week:'本机用量',quota:'额度走势',inspect:'会话用量'};
+const tab=()=>location.hash==='#quota5'?'quota':location.hash==='#inspect5'?'inspect':
+  Object.hasOwn(names,location.hash.slice(1))?location.hash.slice(1):'week';
+const quotaName=mins=>mins===300?'五小时额度':mins===10080?'周额度':'额度';
+const activeMinutes=rows=>rows.length===2&&['#quota5','#inspect5'].includes(location.hash)?300:rows[0]?.[3]||0;
 let data,selected=6,heatMode='events',metric='drop',busy=false;
 function navigate(){
   const k=tab();
+  if(k==='quota'&&data&&!data.minutes){location.replace('#week');return}
   for(const t of Object.keys(names))$(t).hidden=!data||k!==t;
   $('brand').hidden=k!=='week';
   $('back').hidden=k==='week';
   $('pagehead').hidden=k==='inspect';
   $('lookup').hidden=!data||k==='inspect';
-  $('heading').textContent=names[k];
+  $('heading').textContent=k==='quota'&&data?data.label+'走势':names[k];
   $('tiboNotice').hidden=k==='inspect'||!$('tiboMessage').textContent;
   if(data&&k==='week'){
     const d=data.days[6];
     $('heading').textContent=d.drop==null?(d.readings==='跨段'?'今天的周额度分段记录':'今天的用量'):d.drop===0?'今天的周额度首尾读数相同':'周额度今天下降了 '+n(d.drop)+' 个百分点';
-    $('dates').textContent=(d.drop!=null?'本机快照 '+d.readings+'　·　':'')+(data.latest?'最近快照 '+stamp(data.latest[0]):'本机近七天');
+    if(data.minutes===300){
+      const {remaining,countdown,budget}=quotaBudget(data.latest,data.until);
+      $('heading').textContent=remaining==null?'五小时额度已到重置时间':'五小时额度还剩 '+n(remaining)+'%';
+      $('dates').textContent=(budget==null?'':'距重置 '+countdown+'　·　')+'最近快照 '+stamp(data.latest[0]);
+    }else $('dates').textContent=(d.drop!=null?'本机快照 '+d.readings+'　·　':'')+(data.latest?'最近快照 '+stamp(data.latest[0]):'本机近七天');
   }else if(data)$('dates').textContent=cnDate(data.start)+' – '+cnDate(data.until);
-  if(data&&k==='week')draw();
+  if(data&&k==='week'){meter();draw()}
+  if(data&&k==='quota')quota();
   if(data&&k==='inspect'&&$('checkForm').hidden){
     if(preset==='custom'&&fromTime>=data.start)inspect();
     else initPeriod(preset==='custom'?'1':preset);
   }
 }
 window.addEventListener('hashchange',e=>{
- const viaQuota=tab()==='inspect'&&new URL(e.oldURL).hash==='#quota';
- $('back').href=viaQuota?'#quota':'#week';
+ const prev=new URL(e.oldURL).hash;
+ const viaQuota=tab()==='inspect'&&(prev==='#quota'||prev==='#quota5');
+ $('back').href=viaQuota?prev:'#week';
  $('back').textContent=viaQuota?'‹ 返回额度走势':'‹ 返回首页';
- navigate();window.scrollTo(0,0);if(data&&location.hash==='#work')showWork();
+ if(data&&activeMinutes(data.readings)!==data.minutes)render(data);
+ else navigate();
+ window.scrollTo(0,0);
+ if(data&&location.hash==='#work')showWork();
 });
 function toggleActions(show){
  $('actions').hidden=!show;
@@ -47,7 +60,7 @@ document.addEventListener('click',e=>{if(!e.target.closest('#more'))toggleAction
 document.addEventListener('keydown',e=>{
  if(e.key==='Escape'&&!$('actions').hidden){toggleActions(false);$('more').focus()}
 });
-$('lookup').onclick=()=>{initPeriod('1');location.hash='inspect'};
+$('lookup').onclick=()=>{initPeriod('1');location.hash=data.inspectPage};
 function modal(title,body){
  $('title').textContent=title;$('details').innerHTML=body;
  $('modal').showModal();$('modal').scrollTop=0;
@@ -98,7 +111,7 @@ function tiboMessage(){
  }
 }
 function showDetector(){
- const t=data.tibo,reset=data.latest?.[2]*1000,info=tiboMessage();
+ const t=data.tibo,reset=data.readings.find(q=>q[3]===10080)?.[2]*1000,info=tiboMessage();
  const label=!t?'已关闭':t.kind==='offline'?'这次未能获取公告':t.kind==='elapsed'?'预告时间已过，尚未确认重置':'未发现新的重置预告';
  const source=t?.id&&/^\d{15,22}$/.test(t.id)?`<a class="link" href="https://x.com/thsottiaux/status/${t.id}" target="_blank" rel="noreferrer">Tibo 原帖 ↗</a>`:'';
  modal('Tibo 探测器',`<p class="tiboTime">${info||label}</p>
@@ -120,7 +133,7 @@ function showDetector(){
 }
 function renderDetector(){
  $('tibo').hidden=!!window.KEDU||!data.installed;
- const message=tiboMessage();
+ const message=data.minutes===10080?tiboMessage():'';
  $('tiboMessage').innerHTML=message?`<svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M8 8a6 6 0 0 0 0 8m8 0a6 6 0 0 0 0-8M5 5a10 10 0 0 0 0 14m14 0a10 10 0 0 0 0-14"/></svg>${message} ›`:'';
  $('tiboNotice').hidden=tab()==='inspect'||!message;
 }
@@ -138,13 +151,19 @@ function meter(){
  const samples=remaining!=null&&reset?windows.at(-1)?.points||[]:[];
  const expiry=reset?cnDate(reset)+' '+time(reset):'';
  const quotaSeries=samples.filter((v,i)=>i===samples.length-1||i%Math.ceil(samples.length/36)===0).map(p=>100-p.used);
+ const short=data.minutes===300,five=data.readings[1]&&quotaBudget(data.readings[1],data.until);
+ const boltPath='M13.5 1 4 14h7l-1 9L20 9h-7.5z';
+ const budgetLabel=short?'时均参考预算':'日均参考预算';
  const cards=[
-   ['drop','周额度剩余','M13.5 1 4 14h7l-1 9L20 9h-7.5z',n(remaining),remaining==null?'':'%',expiry?expiry+(reset>data.until?' 重置':' 已过重置时间'):'暂无重置时间',quotaSeries,'额度明细',colors.drop],
+   ['drop',data.label+'剩余',boltPath,n(remaining),remaining==null?'':'%',expiry?expiry+(reset>data.until?' 重置':' 已过重置时间'):'暂无重置时间',quotaSeries,'额度明细',colors.drop],
    ['score','今日工作强度','M12 21C10 19 2 14 2 8a5.4 5.4 0 0 1 10-3 5.4 5.4 0 0 1 10 3c0 6-8 11-10 13Z',n(today.pulse?.score),today.pulse?'分':'',today.pulse?.badge||'暂无强度记录',days.map(d=>d.pulse?.score),'工作强度与节奏',colors.score],
-   ['budget','日均参考预算','M4 4h2V2h2v2h8V2h2v2h2q2 0 2 2v14q0 2-2 2H4q-2 0-2-2V6q0-2 2-2m0 5v11h16V9zm3 3h4v4H7z',n(budget),budget==null?'':'%',budget==null?'暂无可比读数':'距重置 '+countdown,[],'预算算法','#008b85'],
+   five?['budget','五小时额度剩余',boltPath,n(five.remaining),'%',five.reset?cnDate(five.reset)+' '+time(five.reset)+' 重置':'暂无重置时间',[],'五小时额度明细','#008b85']:
+   ['budget',budgetLabel,'M4 4h2V2h2v2h8V2h2v2h2q2 0 2 2v14q0 2-2 2H4q-2 0-2-2V6q0-2 2-2m0 5v11h16V9zm3 3h4v4H7z',n(budget),budget==null?'':'%',budget==null?'暂无可比读数':'距重置 '+countdown,[],'预算算法','#008b85'],
    ['sessions','今日会话','M4 3h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H9l-6 4v-3.3a2 2 0 0 1-1-1.7V5a2 2 0 0 1 2-2Z',n(today.sessions),'个',n(today.count)+' 次本机请求',days.map(d=>d.sessions),'今天的会话',colors.volume]
  ];
- $('numbers').innerHTML=cards.map(([key,label,icon,value,unit,caption,series,action,accent])=>{
+ $('numbers').classList.toggle('usageOnly',!q);
+ const visible=q?cards:cards.filter(([key])=>key==='score'||key==='sessions');
+ $('numbers').innerHTML=visible.map(([key,label,icon,value,unit,caption,series,action,accent])=>{
    let spark='';
    if(series.length>1&&series.every(v=>v!=null)){
      const lo=Math.min(...series),span=Math.max(...series)-lo||1;
@@ -154,17 +173,22 @@ function meter(){
    }
    return `<button class="paper stat" id="${key==='drop'?'meter':'stat-'+key}" style="--accent:${accent}" title="查看${action}"><span class="statLabel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${icon}"/></svg>${label}<i aria-hidden="true"></i></span><span class="statBody"><strong>${value}<small>${unit}</small></strong>${spark}</span><span class="caption">${safe(caption)}</span></button>`;
  }).join('');
- $('meter').onclick=()=>{segmentStart=null;detailDay=selected;quota();location.hash='quota'};
  $('stat-score').onclick=showWork;
- $('stat-sessions').onclick=()=>{initPeriod('today');location.hash='inspect'};
- $('stat-budget').onclick=()=>modal('日均参考预算',`<p>${budget==null?'没有同时记录周额度和有效重置时间，暂时无法计算。':'剩余周额度 '+n(remaining)+'%，距重置 '+countdown+'。按剩余时间均分，每 24 小时可安排约 '+n(budget)+'% 的整周额度。'}</p><p>用剩余百分比除以距离重置的天数，不足一天按一天算。这是使用建议，实际重置时间和余量以 Codex 为准。</p>`);
-
+ $('stat-sessions').onclick=()=>{initPeriod('today');location.hash=data.inspectPage};
+ if(!q)return;
+ $('meter').onclick=()=>{segmentStart=null;detailDay=selected;location.hash=short?'quota5':'quota'};
+ $('stat-budget').onclick=()=>{
+   if(five){segmentStart=null;detailDay=selected;location.hash='quota5';return}
+   const unit=short?'小时':'天';
+   modal(budgetLabel,`<p>${budget==null?'没有同时记录'+data.label+'和有效重置时间，暂时无法计算。':'剩余'+data.label+' '+n(remaining)+'%，距重置 '+countdown+'。每'+unit+'可安排约 '+n(budget)+'% 的'+data.label+'。'}</p><p>用余量除以距重置的剩余${unit}数，不足一${unit}按一${unit}算。仅供参考，实际余量和重置时间以 Codex 为准。</p>`);
+ };
 }
 function draw(){
  const box=$('chart');if(!data||box.clientWidth<100)return;
  const w=box.clientWidth,small=w<440,days=data.days;
- if(!data.latest&&metric==='drop')metric='volume';
- $('drop').disabled=!data.latest;
+ $('drop').hidden=!data.latest||(data.minutes===300&&!days.some(d=>d.drop!=null));
+ if(metric==='drop'&&$('drop').hidden)metric='volume';
+ $('drop').textContent=data.readings.length===2?'周降幅':'额度降幅';
  for(const key of Object.keys(colors))$(key).setAttribute('aria-pressed',metric===key);
  const quota=metric==='drop',score=metric==='score',cache=metric==='cache',tint=colors[metric];
  const values=days.map(d=>quota?d.drop:score?d.pulse?.score:cache?(d.hit==null?null:d.hit*100):d.total);
@@ -254,9 +278,9 @@ function dayView(){
    const button=e.target.closest('button');if(!button)return;
    focusSession=top[button.dataset.top]?.id;
    definePeriod(...datesOfDay(selected),selected===6?'today':selected===5?'yesterday':'custom');
-   location.hash='inspect';
+   location.hash=data.inspectPage;
  };
- $('dayInfo').innerHTML=`<div class="headline">${[['周额度剩余',d.readings],['Codex 请求',n(d.count)],['未缓存输入',compact(d.fresh)],['缓存输入',compact(d.cached)],['输出',compact(d.output)],['缓存命中率',percent(d.hit)]].map(([k,v])=>`<div><small>${k}</small><strong>${v}</strong></div>`).join('')}</div>
+ $('dayInfo').innerHTML=`<div class="headline">${[data.minutes?[data.label+'剩余',d.readings]:['总 Token',compact(d.total)],['Codex 请求',n(d.count)],['未缓存输入',compact(d.fresh)],['缓存输入',compact(d.cached)],['输出',compact(d.output)],['缓存命中率',percent(d.hit)]].map(([k,v])=>`<div><small>${k}</small><strong>${v}</strong></div>`).join('')}</div>
  <p>${p?`工作强度包含 ${p.main} 个主会话、${p.sub} 个子代理，完成 ${p.done} 轮任务。`:''}</p>`;
  draw();heat();
 }
@@ -270,7 +294,7 @@ $('events').onclick=()=>{heatMode='events';heat()};
 $('tokens').onclick=()=>{heatMode='tokens';heat()};
 new ResizeObserver(draw).observe($('chart'));
 function explain(){
- modal('统计说明',`<h3>额度和用量</h3><p>首页显示剩余周额度、日均参考预算和今天有请求的本机会话数（含子代理）。参考预算用余量除以距重置的天数，不足一天按一天计算。趋势图的降幅以百分点计，使用同一天、同一段周额度的首尾快照，横线表示无法计算。按本机时间最近七个自然日，包含未结束的今天。按周额度的剩余读数展示。重置时间变化超过 3 秒、套餐标记改变或已用读数回退超过 1 个百分点即分段。段内按首尾净变化计算，微小回跳不累计。窗口间有空白时不补值。</p>
+ modal('统计说明',`<h3>额度和用量</h3><p>按本机最近七个自然日统计，今天尚未结束。会话数包含主会话和子代理。${data?.minutes?'按日志中的实际周期分别统计。'+(data.readings.some(q=>q[3]===10080)?'周额度按剩余天数均分，不足一天按一天算。':'')+(data.readings.some(q=>q[3]===300)?'五小时额度按剩余小时数均分，不足一小时按一小时算。':'')+'预算仅供参考。日降幅使用同一天、同一段的首尾快照，以百分点计。重置时间变化超过 3 秒、套餐改变或已用读数回退超过 1 个百分点即分段，跨段不相减。':'未读取到可用的额度快照，仅显示本机用量。'}</p>
  <h3>Codex Token</h3><p>优先按响应记录去重，兼容旧版累计事件。输入已包含缓存，输出已包含推理。命中率按缓存输入 Token 总和除以全部输入 Token 总和计算。每次未缓存输入为未缓存输入总量除以请求次数。子代理占比只按未缓存输入计算。不能用 Token 数换算订阅余量。还可能有其他设备、云端用量或同步延迟。</p>
  <h3>今日有多忙</h3><p>沿用 AI Daily Pulse 的六维计分和本机权重，覆盖 Codex、Antigravity、Claude Code 的本机记录。各项按满格比例乘权重，封顶后相加取整。并行统计日活跃会话，交付统计完成轮次和新建文件，交互为模型与工具调用之和。分数不等于工时。</p>
  <h3>工作节奏</h3><p>AI 活动按小时统计本机 Codex、Claude Code 和 Antigravity 的事件条数。一次提问可能产生多条消息、搜索和工具调用记录。Codex Token 只统计 Codex 的输入和输出。两张图分别按各自七天内的小时峰值着色。</p>
@@ -282,7 +306,7 @@ $('help').onclick=explain;
 
 // Draw at actual observation times. A break records missing data, not a zero balance.
 function balancePlot(points,a,b){
- if(!points.length||a===b)return '<div class="noChart">缺少连续的周额度快照</div>';
+ if(!points.length||a===b)return '<div class="noChart">缺少连续的'+data.label+'快照</div>';
  let lo=100,hi=0;
  for(const p of points){lo=Math.min(lo,100-p.used);hi=Math.max(hi,100-p.used)}
  const tick=[1,2,5,10,20,25].find(t=>Math.ceil(hi/t)-Math.floor(lo/t)<=4);
@@ -305,7 +329,7 @@ function balancePlot(points,a,b){
    const t=a+(b-a)*u;
    return `<span style="left:${u*100}%">${showDate&&(!u||u===1)?stamp(t):time(t)}</span>`;
  }).join('');
- return `<div class="linePlot" aria-label="周额度剩余，由 ${rest(points[0])} 到 ${rest(points.at(-1))}" role="img">
+ return `<div class="linePlot" aria-label="${data.label}剩余，由 ${rest(points[0])} 到 ${rest(points.at(-1))}" role="img">
  ${[0,1,2,3,4].map(i=>`<div class="gridline" style="top:${25*i}%"><span>${n(top-i*tick)}%</span></div>`).join('')}
  <svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="tint-${a}-${b}" x2="0" y2="1"><stop stop-color="#0a84ff" stop-opacity=".19"/><stop offset="1" stop-color="#0a84ff" stop-opacity=".01"/></linearGradient></defs>${fill}${gaps}</svg>
  ${[points[0],points.at(-1)].map(p=>`<i style="left:${x(p.t)/10}%;top:${y(p)}%"></i>`).join('')}
@@ -328,8 +352,8 @@ function quota(){
  const {latest,windows,days}=data;
  let index=windows.findIndex(w=>w.start===segmentStart);
  if(index<0)index=windows.length-1;
- const w=windows[index],last=index===windows.length-1;
- const reading=last?latest:w&&[w.end,w.last,w.reset,10080,w.plan];
+ const last=index===windows.length-1,w=last&&!latest?.[2]?null:windows[index];
+ const reading=last?latest:w&&[w.end,w.last,w.reset,data.minutes,w.plan];
  const balance=reading&&(!last||!reading[2]||reading[2]*1000>data.until)?Math.max(0,100-reading[1]):null;
  const reset=reading?.[2]*1000;
  const chosen=days[detailDay],label=detailDay===6?'今天':cnDate(chosen.date+'T00:00:00');
@@ -345,16 +369,19 @@ function quota(){
  const series=hourly==='total'?chosen.byHour:Array(24).fill(0);
  if(hourly==='count')for(const [t] of chosen.calls)series[new Date(t).getHours()]++;
  const big=Math.max(...series),at=series.indexOf(big),hourLabel=hourly==='total'?' Token':' 次请求';
+ const {budget,countdown}=quotaBudget(reading,data.until);
+ const hint=last&&budget!=null&&(data.readings.length===2||data.minutes===300)
+   ?`<br>距重置 ${countdown} · ${data.minutes===300?'时':'日'}均预算 ${n(budget)}%`:'';
  const extra=$('quota').querySelector('details')?.open;
  const ranges=windows.map((v,i)=>`<tr><td>${stamp(v.start)} – ${stamp(v.end)}</td><td>${safe(v.plan||'未标记')}</td><td>${n(100-v.first)}% → ${n(100-v.last)}%</td><td>${n(v.delta)}</td><td>${n(v.points.length)}</td><td>${stamp(v.reset*1000)}</td><td><button class="link" data-id="${i}" ${v.end===v.start?'disabled':''}>查看请求 ›</button></td></tr>`).join('');
  $('quota').innerHTML=`<div class="qTop">
- <section class="paper balance"><div class="row between"><h2 class="statLabel" style="--accent:var(--blue)">${bolt}${last?'最新周额度':'历史周额度'}</h2><span class="caption">${safe(reading?.[4]?.toUpperCase()||'Codex')}</span></div>
- <div class="ring"><svg aria-hidden="true" viewBox="0 0 180 180"><defs><linearGradient id="ringBlue" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#06c8f6"/><stop offset="1" stop-color="#006dff"/></linearGradient></defs><circle cx="90" cy="90" r="79" stroke="#e9f2ff"/>${balance?`<circle cx="90" cy="90" r="79" pathLength="100" stroke="url(#ringBlue)" transform="rotate(-90 90 90)" stroke-linecap="round" stroke-dasharray="${balance} 100"/>`:''}</svg><div><b>${n(balance)}<small>%</small></b><span>${last?'剩余':'段末剩余'}</span></div></div>
- <div class="qReset">${reading?'已用 '+n(reading[1])+'%':'暂无周额度快照'}${reset?'　·　'+cnDate(reset)+' '+time(reset)+(reset>data.until?' 重置':' 已过重置时间'):''}</div></section>
+ <section class="paper balance"><div class="row between"><h2 class="statLabel" style="--accent:var(--blue)">${bolt}${last?'最新':'历史'}${data.label}</h2><span class="caption">${safe(reading?.[4]?.toUpperCase()||'Codex')}</span></div>
+ <div class="ring"><svg aria-hidden="true" viewBox="0 0 180 180"><defs><linearGradient id="ringBlue" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#06c8f6"/><stop offset="1" stop-color="#006dff"/></linearGradient></defs><circle cx="90" cy="90" r="79" stroke="#e9f2ff"/>${balance?`<circle cx="90" cy="90" r="79" pathLength="100" stroke="url(#ringBlue)" transform="rotate(-90 90 90)" stroke-linecap="round" stroke-dasharray="${balance} 100"/>`:''}</svg><div><b>${n(balance)}<small>${balance==null?'':'%'}</small></b><span>${last?'剩余':'段末剩余'}</span></div></div>
+ <div class="qReset">${reading?'已用 '+n(reading[1])+'%':'暂无额度快照'}${reset?'　·　'+cnDate(reset)+' '+time(reset)+(reset>data.until?' 重置':' 已过重置时间'):''}${hint}</div></section>
  <section class="paper trace"><div class="row between"><h2>余量走势</h2>${w?`<div class="periodSwitch"><button data-segment="${index-1}" aria-label="上一段" ${index===0?'disabled':''}>‹</button><span>第 ${index+1} / ${windows.length} 段</span><button data-segment="${index+1}" aria-label="下一段" ${last?'disabled':''}>›</button></div>`:''}</div>
  ${w?`<div class="traceSummary"><strong>${n(100-w.first)}% <em>→</em> ${n(100-w.last)}%</strong><span>${w.delta==null?'无法确认降幅':w.delta?'下降 '+n(w.delta)+' 个百分点':'余量未变'}</span></div>
  ${balancePlot(w.points,w.start,w.end)}
- <div class="traceFoot row between"><span>${cnDate(w.start)}${day(w.start)!==day(w.end)?'至'+cnDate(w.end):''} · ${n(w.points.length)} 条快照${w.points.some((p,i)=>i&&p.t-w.points[i-1].t>3600000)?' · 虚线处无记录':''}</span>${w.end>w.start?`<button class="link" data-id="${index}">查看这段请求 ›</button>`:''}</div>`:'<p class="noChart">暂无可比的周额度记录。</p>'}</section></div>
+ <div class="traceFoot row between"><span>${cnDate(w.start)}${day(w.start)!==day(w.end)?'至'+cnDate(w.end):''} · ${n(w.points.length)} 条快照${w.points.some((p,i)=>i&&p.t-w.points[i-1].t>3600000)?' · 虚线处无记录':''}</span>${w.end>w.start?`<button class="link" data-id="${index}">查看这段请求 ›</button>`:''}</div>`:'<p class="noChart">暂无可比的${data.label}记录。</p>'}</section></div>
  <div class="qDaily"><section class="paper compare" style="--bar:${tint}"><div class="row between"><h2>每日对比</h2><div class="toggle">${Object.entries(opts).map(([key,[text]])=>`<button aria-pressed="${key===compare}" data-compare="${key}">${text}</button>`).join('')}</div></div>
  <p>${max?`${compareText}，${display(max)} ${unit}`:values.some(v=>v===0)?'有记录的日期均为 0':'缺少可比较的数据'}</p>
  <div class="dayBars">${days.map((d,i)=>{
@@ -384,13 +411,13 @@ $('quota').onclick=e=>{
  const b=e.target.closest('button');if(!b||b.disabled)return;
  const t=b.dataset;
  if(t.id!=null){
-   const w=data.windows[+t.id];definePeriod(w.start,w.end);location.hash='inspect';return;
+   const w=data.windows[+t.id];definePeriod(w.start,w.end);location.hash=data.inspectPage;return;
  }
  if(t.hourpick!=null||t.daycheck!=null){
    const a=new Date(data.days[detailDay].date+'T00:00:00');
    if(t.hourpick!=null)a.setHours(+t.hourpick);
    const end=new Date(a);end.setHours(a.getHours()+(t.hourpick!=null?1:24));
-   definePeriod(+a,Math.min(+end-1,data.until));location.hash='inspect';return;
+   definePeriod(+a,Math.min(+end-1,data.until));location.hash=data.inspectPage;return;
  }
  if(t.segment!=null)segmentStart=+t.segment===data.windows.length-1?null:data.windows[+t.segment].start;
  if(t.pick!=null)detailDay=+t.pick;
@@ -492,17 +519,17 @@ function inspect(){
  $('rangeName').textContent=stamp(a)+' – '+(day(a)===day(b)?time(b):stamp(b));
  const c=check(data,a,b),prev=summarize(data.calls.filter(v=>v[0]>2*a-b && v[0]<=a));
  const hand=[$('own1').value,$('own2').value].map(x=>x===''?'—':n(+x)+'%');
- const measured=c.delta==null?(c.split?'中途切换了额度记录，不能跨段相减。':!c.n?'所选时段没有可比较的周额度快照。':'有效快照不足或读数有回退，无法确认降幅。'):
-   `有记录的时段内，周额度下降 ${n(c.delta)} 个百分点。${c.first.t!==a||c.last.t!==b?'只覆盖有效快照之间的时间。':''}`;
+ const measured=!data.minutes?'':c.delta==null?(c.split?'中途切换了额度记录，不能跨段相减。':!c.n?'所选时段没有可比较的'+data.label+'快照。':'有效快照不足或读数有回退，无法确认降幅。'):
+   `有记录的时段内，${data.label}下降 ${n(c.delta)} 个百分点。${c.first.t!==a||c.last.t!==b?'只覆盖有效快照之间的时间。':''}`;
  const readings=[['起点或此前',c.before],['时段内最早',c.first],['时段内最晚',c.last],['终点或此后',c.after]];
  const sorted=bySession(c.rows);
  const subFresh=sorted.reduce((sum,s)=>sum+(s.sub?s.fresh:0),0);
  const same=2*a-b>=data.start;
- const title=c.delta==null?(c.split?'这段时间跨了不同的额度记录':'快照不足，无法确认额度变化'):c.delta===0?'首尾快照的剩余额度相同':`周额度从 ${rest(c.first)} 降到 ${rest(c.last)}`;
+ const title=!data.minutes?'这段时间使用了 '+compact(c.stats.total)+' Token':c.delta==null?(c.split?'这段时间跨了不同的额度记录':'快照不足，无法确认额度变化'):c.delta===0?'首尾快照的剩余额度相同':`${data.label}从 ${rest(c.first)} 降到 ${rest(c.last)}`;
  const activity=c.stats.count?`本机有 ${n(c.stats.sessions)} 个会话发出 ${n(c.stats.count)} 次请求`:'这段时间本机没有记录到请求';
  const coverage=c.n? (day(c.first.t)===day(c.last.t)?time(c.first.t)+'–'+time(c.last.t):stamp(c.first.t)+'–'+stamp(c.last.t)):'';
  const finding=c.delta==null?measured:c.delta===0?coverage+' 的首尾读数均为 '+rest(c.first)+'。':`${coverage} 的快照显示下降 ${n(c.delta)} 个百分点。`;
- const caveat=c.stats.count?'本机记录无法确定每个会话消耗的额度。':c.delta?'可进一步核对其他设备、云端任务或延迟计量。':'本机日志不覆盖其他设备和云端任务。';
+ const caveat=data.minutes&&c.stats.count?'本机记录无法确定每个会话消耗的额度。':c.delta?'可进一步核对其他设备、云端任务或延迟计量。':'本机日志不覆盖其他设备和云端任务。';
  const points=data.points.filter(p=>p.t>=a&&p.t<=b);
  const bins=Array(Math.max(1,Math.min(36,Math.ceil((b-a)/60000)))).fill(0);
  for(const [t] of c.rows)bins[Math.min(bins.length-1,Math.floor((t-a)/(b-a)*bins.length))]++;
@@ -511,7 +538,7 @@ function inspect(){
  const hhmmss=t=>time(t)+':'+pad(new Date(t).getSeconds());
  const busiest=peak>=3&&tick>=60000?'其中 '+n(peak)+' 次集中在 '+(day(a)===day(b)?hhmmss(hotStart):stamp(hotStart))+'–'+(day(a)===day(b)?hhmmss(hotEnd):time(hotEnd))+'。':'';
  const metrics=[['请求','count'],['未缓存输入','fresh'],['输出','output'],['命中率','hit']];
- const pointNote=c.n?`${n(c.n)} 条周额度快照`:'无周额度快照';
+ const pointNote=c.n?`${n(c.n)} 条${data.label}快照`:'无'+data.label+'快照';
  $('checkResult').innerHTML=`<section class="paper verdict">
  <div class="row between"><h2 class="statLabel" style="--accent:var(--blue)">${bolt}时段用量</h2><button class="link" id="preview">脱敏报告 ›</button></div>
  <h1 aria-live="polite">${title}</h1><p>${finding}${activity}。${busiest}</p>
@@ -526,19 +553,19 @@ function inspect(){
  <div class="rankValue"><b>${compact(s.fresh)}</b><small>${n(s.count)} 次请求</small></div></summary>
  <div class="sessionValues">${[['未缓存输入',n(s.fresh)],['缓存输入',n(s.cached)],['输出',n(s.output)],['缓存命中率',percent(s.hit)],['每次未缓存',n(s.average)],['总 Token',n(s.total)]].map(([k,v])=>`<div>${k}<b>${v}</b></div>`).join('')}</div></details>`).join('')}</div>
  <p class="small">${caveat}</p></section>
- <details class="paper fold" id="proof"><summary>额度快照与时段对比</summary>
+ <details class="paper fold" id="proof"><summary>${data.minutes?'额度快照与时段对比':'时段对比'}</summary>
  <div class="qDaily">
- <section class="timeline"><div class="row between"><h2>额度与请求</h2><span class="caption">${pointNote}</span></div>
+ <section class="timeline"><div class="row between"><h2>${data.minutes?'额度与请求':'本机请求'}</h2><span class="caption">${data.minutes?pointNote:''}</span></div>
  ${points.length?balancePlot(points,a,b):''}
  <div class="requestBars" aria-label="本机请求分布">${bins.map((v,i)=>`<i style="height:${100*v/peak}%" title="${stamp(a+tick*i)} – ${time(a+tick*(i+1))} · ${v} 次请求"></i>`).join('')}</div>
- <div class="row between key"><span>剩余周额度</span><span>本机请求</span></div>
+ <div class="row between key"><span ${data.minutes?'':'hidden'}>剩余${data.label}</span><span>本机请求</span></div>
  </section>
  <section class="contrast"><h2>与上一时段对比</h2><div class="row key"><span>所选时段</span><span>前一等长时段</span></div>
  ${same?metrics.map(([label,k])=>{
    const x=c.stats[k],y=prev[k],max=k==='hit'?1:Math.max(1,x,y);
    return `<div class="compareRow"><span>${label}</span>${[x,y].map(v=>`<div><i style="width:${v/max*100}%"></i></div><b>${k==='hit'?percent(v):compact(v)}</b>`).join('')}</div>`
  }).join(''):'<p>前一等长时段超出了本次扫描范围。</p>'}</section></div>
- <div id="observations">
+ <div id="observations" ${data.minutes?'':'hidden'}>
  <div class="observed">${readings.map(([,s],i)=>{
    if((i===0&&s&&s===c.first)||(i===3&&s&&s===c.last)||(i===2&&c.n===1))return '';
    const inside=i===1||i===2;
@@ -568,11 +595,11 @@ function inspect(){
    const tr=(cn,english)=>en?english:cn;
    const iso=t=>new Date(t).toISOString();
    $('report').textContent=[
-     tr('# Codex 周额度核查','# Weekly Codex allowance review'),iso(a)+' — '+iso(b),
-     tr('手记剩余百分比','Self-reported remaining')+'  '+hand.join(' → '),
+     tr('# Codex '+(data.minutes?data.label+'核查':'时段用量'),data.minutes===300?'# Five-hour Codex allowance review':data.minutes?'# Weekly Codex allowance review':'# Codex usage'),iso(a)+' — '+iso(b),
+     ...(data.minutes?[tr('手记剩余百分比','Self-reported remaining')+'  '+hand.join(' → '),
      tr('时段内快照数','Samples inside')+'  '+c.n,
      ...readings.map(([label,s],i)=>tr(label,['At/before start','First inside','Last inside','At/after end'][i])+'  '+(s?iso(s.t)+'  '+rest(s)+'   reset '+iso(data.windows[s.i].reset*1000):'—')),
-     tr(measured,c.delta==null?'Insufficient or discontinuous samples.':'Observed change between the first and last samples inside the range only, in percentage points: '+c.delta),
+     tr(measured,c.delta==null?'Insufficient or discontinuous samples.':'Observed change between the first and last samples inside the range only, in percentage points: '+c.delta)]:[]),
      tr('匿名会话 / 模型 / 请求 / 输入 / 其中缓存 / 输出','Session / Model / Requests / Input / Of which cached / Output'),
      ...sorted.map(s=>[s.id,s.model,s.count,s.input,s.cached,s.output].join(' / ')),
      tr('仅所选本地记录，无法排除其他设备、云端或延迟扣量。请核对服务端用量与重置。','Selected local records only. Other devices, cloud activity or delays are possible. Please review the server-side usage and reset history.')
@@ -587,31 +614,42 @@ function download(name,body){
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([body],{type:'text/plain;charset=utf-8'}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 }
 $('download').onclick=()=>{
- const {total,days,windows,latest}=data;
- download('刻度周报-'+day(data.until)+'.md',[
- '# 刻度 · '+day(data.start)+' 至 '+day(data.until),'更新于 '+stamp(data.until)+' 本机时间','',
- latest?'最后观测剩余周额度 '+n(100-latest[1])+'%':'暂无周额度读数',
- `本机 Codex 共 ${n(total.total)} Token，${n(total.count)} 次请求。输入缓存命中率 ${percent(total.hit)}。`,
- '','| 日期 | 周额度剩余 | 下降百分点 | Codex Token | 未缓存输入 | 输出 | 请求次数 | 六维强度 |','|---|---:|---:|---:|---:|---:|---:|---:|',
- ...days.map(d=>`| ${d.date} | ${d.readings} | ${n(d.drop)} | ${d.total} | ${d.fresh} | ${d.output} | ${d.count} | ${n(d.pulse?.score)} |`),
- '','## 周额度观测','',...windows.map(w=>`- ${stamp(w.start)} 至 ${stamp(w.end)}　剩余 ${n(100-w.first)}% → ${n(100-w.last)}%　${safe(w.plan)}`),
- '','按各段起止快照观察，不将跨段变化相加。本机日志不能覆盖云端及其他客户端。工作强度沿用 AI Daily Pulse 口径，包含本机多工具活动，不代表工时。'
- ].join('\n'));
+ const {total,days,readings}=data;
+ const periods=readings.map(q=>q[3]===data.minutes?data:organize(data,q[3]));
+ const labels=readings.map(q=>quotaName(q[3]));
+ const report=['# 刻度 · '+day(data.start)+' 至 '+day(data.until),'更新于 '+stamp(data.until)+' 本机时间','',
+   ...periods.map((p,i)=>'最后观测剩余'+labels[i]+' '+n(100-p.latest[1])+'%'),
+   `本机 Codex 共 ${n(total.total)} Token，${n(total.count)} 次请求。输入缓存命中率 ${percent(total.hit)}。`,'',
+   '| 日期 | '+labels.map(name=>name+'剩余 | 下降百分点 | ').join('')+'Codex Token | 未缓存输入 | 输出 | 请求次数 | 六维强度 |',
+   '|---|'+'---:|'.repeat(5+2*labels.length),
+   ...days.map((d,i)=>{
+     const cells=periods.map(p=>p.days[i].readings+' | '+n(p.days[i].drop)+' | ').join('');
+     return `| ${d.date} | ${cells}${d.total} | ${d.fresh} | ${d.output} | ${d.count} | ${n(d.pulse?.score)} |`;
+   })];
+ for(const [i,period] of periods.entries()){
+   report.push('','## '+labels[i]+'观测','',
+     ...period.windows.map(w=>`- ${stamp(w.start)} 至 ${stamp(w.end)}　剩余 ${n(100-w.first)}% → ${n(100-w.last)}%　${safe(w.plan)}`));
+ }
+ report.push('','按各段起止快照观察，不将跨段变化相加。本机日志不能覆盖云端及其他客户端。工作强度沿用 AI Daily Pulse 口径，包含本机多工具活动，不代表工时。');
+ download('刻度周报-'+day(data.until)+'.md',report.join('\n'));
 };
 function render(raw){
  const initial=!data;
- data=Object.assign(organize(raw),raw);
+ const readings=quotaReadings(raw),minutes=activeMinutes(readings);
+ if(data&&data.minutes!==minutes)segmentStart=null;
+ data={...raw,...organize(raw,minutes),readings,minutes,label:quotaName(minutes),inspectPage:minutes===300?'inspect5':'inspect'};
+ $('notes').hidden=!minutes;
  const {total,windows}=data;
  $('status').textContent=(window.KEDU?'离线快照 ':'本机更新 ')+time(data.until);
  $('load').hidden=true;$('download').disabled=false;
  $('stopApp').hidden=!raw.installed||!!window.KEDU;
- $('footer').textContent=`已读 ${data.files} 份日志 · ${windows.length} 段周额度 · ${window.KEDU?'离线快照':'仅在本机处理'}`;
+ $('footer').textContent=`已读 ${data.files} 份日志 · ${minutes?windows.length+' 段'+data.label+' · ':''}${window.KEDU?'离线快照':'仅在本机处理'}`;
  const warnings=[];
  if(!total.count)warnings.push('没有找到最近七天的用量记录。请确认本机已有 Codex 会话。');
  if(data.failed||data.invalid)warnings.push(`有 ${data.failed} 份文件未读、${data.invalid} 条记录无效，统计可能不全。`);
  if(data.pulseError)warnings.push('工作强度暂不可用。可安装 Python 3.9 或更新版本后重新扫描，Codex 统计可独立查看。');
  $('warning').hidden=!warnings.length;$('warning').textContent=warnings.join(' ');
- renderDetector();meter();navigate();dayView();quota();
+ renderDetector();navigate();dayView();
  if(initial&&location.hash==='#work')showWork();
 }
 async function refresh(force=false){

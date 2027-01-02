@@ -4,6 +4,18 @@ import SwiftUI
 private let base = URL(string: "http://127.0.0.1:18431/")!
 
 struct Snapshot: Decodable {
+    struct FiveHours: Decodable {
+        let remaining, reset, budget: Double?
+        let countdown: String
+
+        var detail: String {
+            let time = reset.map { clock($0, date: true) + " 重置" } ?? "暂无重置时间"
+            return time + (budget.map { " · 时均预算 " + number($0) + "%" } ?? "")
+        }
+    }
+
+    let minutes: Int
+    let five: FiveHours?
     let until: Double
     let observed, reset, remaining, drop, score, tiboDeadline: Double?
     let count, sessions: Int
@@ -14,7 +26,19 @@ struct Snapshot: Decodable {
     let scores: [Double?]
     let partial: Bool
 
-    var quota: String { remaining.map { number($0) + "%" } ?? "—" }
+    var toolTip: String {
+        var text = "刻度"
+        if minutes != 0 {
+            text += minutes == 300 ? " · 五小时额度剩余 " : " · 周额度剩余 "
+            text += remaining.map { number($0) + "%" } ?? "—"
+            if let five {
+                text += " · 五小时额度剩余 " + (five.remaining.map { number($0) + "%" } ?? "—")
+            }
+        }
+        text += " · 今日工作强度 " + (score.map(number) ?? "—") + " 分"
+        if let observed { text += " · " + clock(observed, date: true) + " 快照" }
+        return text
+    }
 }
 
 private func number(_ value: Double) -> String {
@@ -51,16 +75,19 @@ struct Panel: View {
                 }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                     .accessibilityLabel("更多操作")
             }
-            if let s = app.snapshot {
-                Button { app.open("quota") } label: {
+            if let s = app.snapshot, s.minutes != 0 {
+                let short = s.minutes == 300
+                let period = short ? "本轮" : "今日"
+                Button { app.open(short ? "quota5" : "quota") } label: {
                     HStack(alignment: .top, spacing: 10) {
-                        reading("周额度剩余", "bolt.fill", .blue, s.remaining, "%")
+                        reading(short ? "五小时额度" : "周额度剩余", "bolt.fill", .blue, s.remaining, "%")
                         VStack(alignment: .trailing, spacing: 7) {
                             if s.trend.count > 1, let drop = s.drop {
-                                Text(drop == 0 ? "今日首尾持平" : "今日下降 " + number(drop) + " 个百分点")
+                                Text(period + (drop == 0 ? "首尾持平" : "下降 " + number(drop) + " 个百分点"))
                                 chart(s.trend).frame(height: 45)
+                                    .accessibilityLabel(short ? "本轮五小时额度剩余走势" : "今日周额度剩余走势")
                             } else {
-                                Text(s.remaining == nil ? "等待额度快照" : "今日暂无可比记录")
+                                Text(s.remaining == nil ? "等待额度快照" : period + "暂无可比记录")
                             }
                         }.frame(width: 144).font(.system(size: 12)).foregroundStyle(.secondary)
                     }.contentShape(Rectangle())
@@ -68,12 +95,28 @@ struct Panel: View {
                     .help(s.observed.map { clock($0, date: true) + " 快照 · 点按查看额度走势" } ?? "查看额度明细")
                 HStack(spacing: 10) {
                     metric("距重置", s.countdown)
-                    metric("日均预算", s.budget.map { number($0) + "%" })
-                        .help("剩余周额度按剩余时间均分，不足一天按一天计。仅供参考。")
+                    metric(short ? "时均预算" : "日均预算", s.budget.map { number($0) + "%" })
+                        .help(short ? "剩余额度按剩余时间均分，不足一小时按一小时计。仅供参考。" : "剩余周额度按剩余时间均分，不足一天按一天计。仅供参考。")
                     metric("今日会话", s.sessions.formatted())
                         .help("本机 Codex 主会话和子代理合计，\(s.count.formatted()) 次请求")
                 }.padding(.top, 10).padding(.bottom, 16)
                 Divider()
+                if let five = s.five {
+                    Button { app.open("quota5") } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "clock.fill").foregroundStyle(.blue)
+                            Text("五小时额度")
+                            Text(five.remaining.map { number($0) + "%" } ?? "—")
+                                .font(.system(size: 16, weight: .semibold, design: .rounded))
+                            Spacer()
+                            Text(five.reset == nil ? "暂无重置时间" : "距重置 " + five.countdown).font(.system(size: 12)).foregroundStyle(.secondary)
+                            Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).foregroundStyle(.tertiary)
+                        }.lineLimit(1).minimumScaleFactor(0.8).padding(.vertical, 10).contentShape(Rectangle())
+                    }.help(five.detail)
+                    Divider()
+                }
+            }
+            if let s = app.snapshot {
                 Button { app.open("work") } label: {
                     HStack(alignment: .top, spacing: 10) {
                         reading("今日工作强度", "heart.fill", .pink, s.score, "分")
@@ -93,7 +136,10 @@ struct Panel: View {
                 }
                 Divider()
                 HStack(spacing: 5) {
-                    if let limit = s.tiboDeadline, limit > s.until, limit < (s.reset ?? .infinity) {
+                    if s.minutes == 0 {
+                        Text("今日 \(s.sessions.formatted()) 个会话 · \(s.count.formatted()) 次请求")
+                            .lineLimit(1).minimumScaleFactor(0.8)
+                    } else if let limit = s.tiboDeadline, limit > s.until, limit < (s.reset ?? .infinity) {
                         Image(systemName: "dot.radiowaves.left.and.right")
                         Link("Tibo 预告 · " + clock(limit, date: true) + " 前", destination: URL(string: "https://codex-resets.com/")!)
                             .help("Codex Resets 整理，额外重置时间仅供参考。" + (s.reset.map { "常规重置 " + clock($0, date: true) } ?? ""))
@@ -184,7 +230,7 @@ struct Panel: View {
             ctx.stroke(line, with: .color(.blue), style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
             ctx.fill(Path(ellipseIn: CGRect(x: previous.x-6, y: previous.y-6, width: 12, height: 12)), with: .color(.blue.opacity(0.16)))
             ctx.fill(Path(ellipseIn: CGRect(x: previous.x-3, y: previous.y-3, width: 6, height: 6)), with: .color(.blue))
-        }.accessibilityLabel("今日周额度剩余走势").help("虚线表示超过一小时没有快照")
+        }.help("虚线表示超过一小时没有快照")
     }
 }
 
@@ -277,9 +323,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, ObservableObject {
                 let s = try JSONDecoder().decode(Snapshot.self, from: data)
                 snapshot = s
                 status = clock(s.until) + " 更新"
-                let score = s.score.map(number) ?? "—"
-                item.button?.toolTip = "刻度 · 周额度剩余 " + s.quota + " · 今日工作强度 " + score + " 分"
-                    + (s.observed.map { " · " + clock($0, date: true) + " 快照" } ?? "")
+                item.button?.toolTip = s.toolTip
             } catch {
                 status = "更新失败"
                 item.button?.toolTip = "刻度 · 刷新失败"

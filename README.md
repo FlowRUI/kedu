@@ -1,6 +1,6 @@
 # 刻度 · 看懂你的 Codex 用量
 
-**下一轮长任务，今天还跑得动吗？** 点一下 Windows 右下角托盘或 Mac 菜单栏的波形，就能看到周额度还剩多少、离重置多久、今天的 AI 工作强度。想知道额度掉得最快的那段时间做了什么，再点进看板。
+**下一轮长任务，今天还跑得动吗？** 点一下 Windows 右下角托盘或 Mac 菜单栏的波形，就能看到额度还剩多少、离重置多久、今天的 AI 工作强度。想知道额度掉得最快的那段时间做了什么，再点进看板。
 
 [下载最新版](https://github.com/FlowRUI/kedu/releases/latest) · [一分钟上手](#一句话安装) · [使用说明](使用说明.md)
 
@@ -14,13 +14,13 @@
 
 > 请按 https://github.com/FlowRUI/kedu 的 README 安装或更新刻度，Windows 用托盘版，Mac 用菜单栏版，创建桌面图标并打开。
 
-Windows 任务栏右下角和 Mac 菜单栏都只留一个波形图标。鼠标悬停看周额度和工作强度，点一下展开浮窗。Windows 如果没看到图标，点时钟旁的「∧」查看隐藏图标，也可以双击桌面「刻度」。服务运行时也能打开[本机看板](http://127.0.0.1:18431/#week)。
+Windows 任务栏右下角和 Mac 菜单栏都只留一个波形图标。鼠标悬停看剩余额度和工作强度，点一下展开浮窗。Windows 如果没看到图标，点时钟旁的「∧」查看隐藏图标，也可以双击桌面「刻度」。服务运行时也能打开[本机看板](http://127.0.0.1:18431/#week)。
 
 ## 看一眼，再决定要不要点进去
 
 | 我想知道 | 在刻度里这样看 |
 | --- | --- |
-| 剩下的额度够用几天？ | 周额度卡显示剩余百分比和常规重置时间。日均参考预算把余量按剩余时间均分。 |
+| 还能用多少，什么时候重置？ | 周额度看日均预算，五小时额度看时均预算。同时有两种额度时，点各自的卡片看走势和重置时间。 |
 | 刚才忙了两小时，额度掉在哪段？ | 按时段对比首尾快照，顺着曲线看当时活跃的会话、未缓存输入和缓存命中率。 |
 | 同时跑了几个任务？ | 会话用标题显示，默认列出前三，展开后可以区分主会话与子代理。 |
 | 这周哪天最忙？ | 在七天趋势里切换工作强度、额度降幅、Token 和命中率。点一天，看六维评分和 24 小时热力图。 |
@@ -34,7 +34,7 @@ Windows 任务栏右下角和 Mac 菜单栏都只留一个波形图标。鼠标�
 
 ## 安装步骤
 
-1. Windows 下载 [kedu-windows.zip](https://github.com/FlowRUI/kedu/releases/latest/download/kedu-windows.zip)，Mac 和 Linux 下载 [kedu.zip](https://github.com/FlowRUI/kedu/releases/latest/download/kedu.zip)。对照同一版本的 [SHA256SUMS.txt](https://github.com/FlowRUI/kedu/releases/latest/download/SHA256SUMS.txt) 校验对应文件的 SHA-256，完整解压到临时目录。附件不可用时可使用仓库的 `v1.2.0` 标签。请勿覆盖已有个人目录。
+1. Windows 下载 [kedu-windows.zip](https://github.com/FlowRUI/kedu/releases/latest/download/kedu-windows.zip)，Mac 和 Linux 下载 [kedu.zip](https://github.com/FlowRUI/kedu/releases/latest/download/kedu.zip)。对照同一版本的 [SHA256SUMS.txt](https://github.com/FlowRUI/kedu/releases/latest/download/SHA256SUMS.txt) 校验对应文件的 SHA-256，完整解压到临时目录。附件不可用时可使用仓库的 `v1.3.0` 标签。请勿覆盖已有个人目录。
 2. 使用 Node.js 20 或更新版本。macOS 找不到 `node` 时，可检查 `/Applications/ChatGPT.app/Contents/Resources/node` 或 `/Applications/Codex.app/Contents/Resources/node` 并用可用的绝对路径运行。工作强度需要 Python 3.9 或更新版本。缺少 Python 时仍可查看额度与用量。无需 npm 安装。
 3. 在含 `install.cjs` 的目录中选择一种安装方式。
 
@@ -89,7 +89,7 @@ Windows 托盘已通过交叉编译与安装流程模拟，尚未在 Windows 桌
 - **默认离线。** 可选的 Tibo 探测器只向 [Codex Resets](https://codex-resets.com/) 请求公开状态。首次开启立即检查，以后按电脑本地时间每晚 21:00 检查，错过后恢复运行补一次。站点可看到网络请求的 IP 和客户端名称。不会向它发送本地日志、标题、额度或账号信息。预告不能保证你的账号获得重置，不会自动使用重置卡。
 
 - 服务只监听 `127.0.0.1:18431`。程序读取本地日志，不上传统计，不跨设备同步，不需要公开你的账号或提示词。其他用户拿到的只有程序。访问权限足够的本机程序仍可读取本机统计。
-- 额度显示本机日志里最新的周额度快照。它可能反映同一账号在其他设备上的消耗。请求与 Token 统计只覆盖本机可读记录，无法据此证明单个会话实际扣掉的额度。
+- 刻度按本机日志里的实际周期显示周额度和五小时额度，无需选择套餐。没读到额度时仍能查看本机用量。额度快照可能反映同一账号在其他设备上的消耗。请求与 Token 统计只覆盖本机可读记录，无法据此证明单个会话实际扣掉的额度。
 - 「今日有多忙」还会读取本机 Antigravity、Claude Code 和 Codex 的活动统计。导出的个人周报可能包含使用习惯。若要推荐给别人，请点「分享安装」。会话标题仅显示在本机看板，导出周报不含标题。
 
 详见[使用说明](使用说明.md)。本项目包含 AI Daily Pulse 采集器与 fzstd，保留其 [AI Daily Pulse 许可](vendor/pulse-LICENSE) 和 [fzstd 许可](vendor/fzstd-LICENSE)。

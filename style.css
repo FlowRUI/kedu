@@ -43,6 +43,7 @@ footer .row{gap:16px;white-space:nowrap}
 .statBody{justify-content:space-between;margin:14px 0 6px;line-height:1.1}
 .statBody strong{font-size:clamp(32px,3.4vw,44px);font-weight:620;letter-spacing:-.045em;white-space:nowrap}
 .statBody small,#selectedReading span,.scoreTitle small{font-size:18px;color:var(--muted);font-weight:500;margin-left:5px;letter-spacing:0}
+#numbers.usageOnly{grid-template-columns:repeat(2,minmax(0,1fr))}
 #stat-budget small,#meter small{font-size:.68em;color:var(--ink);margin-left:3px;letter-spacing:-.04em;font-weight:580}
 .statBody .spark{width:min(37%,96px);min-width:0;height:auto;color:var(--accent);stroke:none}
 .caption{font-size:14px;display:block}
